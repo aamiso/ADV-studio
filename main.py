@@ -47,8 +47,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
 import config  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, InputConfigDialog, SettingsDialog  # noqa: E402
-from engine import Engine  # noqa: E402
-from widgets import NativeVideo, InputTile  # noqa: E402
+from engine import N_OVERLAYS, Engine  # noqa: E402
+from widgets import AudioStrip, InputTile, NativeVideo, PlayerBar  # noqa: E402
 
 
 def safe(fn):
@@ -95,11 +95,17 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
+        outer = QWidget()
+        ol = QHBoxLayout(outer)
+        ol.setContentsMargins(0, 0, 0, 0)
+        ol.setSpacing(0)
+        root.addWidget(outer, 1)
         body = QWidget()
         bl = QVBoxLayout(body)
-        bl.setContentsMargins(14, 12, 14, 10)
+        bl.setContentsMargins(14, 12, 8, 10)
         bl.setSpacing(10)
-        root.addWidget(body, 1)
+        ol.addWidget(body, 1)
+        ol.addWidget(self._mixer_panel())
 
         # --- Vista previa | transición | En vivo ------------------------
         top = QHBoxLayout()
@@ -108,9 +114,11 @@ class MainWindow(QMainWindow):
         self.program_video = NativeVideo()
         self.preview_title = QLabel("Vista previa")
         self.program_title = QLabel("En vivo")
-        top.addLayout(self._panel(self.preview_title, self.preview_video, "preview"), 1)
+        self.preview_player = PlayerBar()
+        self.program_player = PlayerBar()
+        top.addLayout(self._panel(self.preview_title, self.preview_video, "preview", self.preview_player), 1)
         top.addLayout(self._transition_column())
-        top.addLayout(self._panel(self.program_title, self.program_video, "program"), 1)
+        top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
         bl.addLayout(top, 1)
 
         # --- Inputs -------------------------------------------------------
@@ -183,7 +191,31 @@ class MainWindow(QMainWindow):
         b.clicked.connect(slot)
         return b
 
-    def _panel(self, title: QLabel, video: NativeVideo, role: str) -> QVBoxLayout:
+    def _mixer_panel(self) -> QWidget:
+        panel = QFrame()
+        panel.setObjectName("mixer")
+        panel.setFixedWidth(250)
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(8, 12, 12, 10)
+        lay.setSpacing(6)
+        lay.addWidget(self._label("Mezclador de audio", "panelTitle"))
+        self.mixer_row = QHBoxLayout()
+        self.mixer_row.setContentsMargins(2, 2, 2, 2)
+        self.mixer_row.setSpacing(8)
+        self.mixer_row.addStretch(1)
+        holder = QWidget()
+        holder.setLayout(self.mixer_row)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(holder)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lay.addWidget(scroll, 1)
+        self.mixer_hint = self._label("Agrega un micrófono o el audio de la computadora con «＋ Agregar input».", "sub")
+        self.mixer_hint.setWordWrap(True)
+        lay.addWidget(self.mixer_hint)
+        return panel
+
+    def _panel(self, title: QLabel, video: NativeVideo, role: str, player=None) -> QVBoxLayout:
         title.setObjectName("panelTitle")
         frame = QFrame()
         frame.setObjectName("videoFrame")
@@ -196,6 +228,8 @@ class MainWindow(QMainWindow):
         col.setSpacing(4)
         col.addWidget(title)
         col.addWidget(frame, 1)
+        if player is not None:
+            col.addWidget(player)
         return col
 
     def _transition_column(self) -> QVBoxLayout:
@@ -231,6 +265,28 @@ class MainWindow(QMainWindow):
         row.addWidget(self.effect_menu_btn)
         col.addLayout(row)
 
+        col.addSpacing(10)
+        lab = QLabel("Capas")
+        lab.setObjectName("sub")
+        lab.setAlignment(Qt.AlignCenter)
+        col.addWidget(lab)
+        orow = QHBoxLayout()
+        orow.setSpacing(4)
+        self.overlay_btns = []
+        for n in range(N_OVERLAYS):
+            b = QPushButton(str(n + 1))
+            b.setObjectName("live")
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setFixedWidth(26)
+            b.setStyleSheet("QPushButton { padding: 6px 0; }")
+            b.setToolTip(f"Capa {n + 1}: clic = mostrar/ocultar · clic derecho = elegir imagen")
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.clicked.connect(lambda _=False, n=n: self.on_overlay(n))
+            b.customContextMenuRequested.connect(lambda _p, n=n: self.overlay_menu(n))
+            orow.addWidget(b)
+            self.overlay_btns.append(b)
+        col.addLayout(orow)
+
         self.duration = QSpinBox()
         self.duration.setRange(100, 3000)
         self.duration.setSingleStep(100)
@@ -238,6 +294,7 @@ class MainWindow(QMainWindow):
         self.duration.setValue(int(self.cfg.get("transition_ms", 500)))
         self.duration.setFixedWidth(112)
         self.duration.setToolTip("Duración de la transición")
+        col.addSpacing(10)
         col.addWidget(self.duration)
         col.addStretch(1)
         return col
@@ -277,6 +334,12 @@ class MainWindow(QMainWindow):
         problems = e.import_inputs(self.saved_inputs)
         for inp in e.inputs:
             self._add_tile(inp)
+        for n, name in enumerate(self.cfg.get("overlays") or []):
+            if n < N_OVERLAYS and name:
+                for inp in e.inputs:
+                    if inp.name == name and inp.is_video:
+                        e.set_overlay(n, inp)
+        self._refresh_overlays()
         self._refresh()
         if problems:
             QMessageBox.warning(self, "Algunos inputs no se pudieron restaurar", "\n".join(problems))
@@ -314,17 +377,24 @@ class MainWindow(QMainWindow):
     # Inputs (mosaicos)
     # ==================================================================
     def _add_tile(self, inp) -> None:
-        tile = InputTile(inp, len(self.tiles) + 1, self.engine, self.colors)
+        if inp.is_video:
+            tile = InputTile(inp, sum(1 for i in self.engine.inputs if i.is_video and i.uid in self.tiles) + 1,
+                             self.engine, self.colors)
+        else:
+            tile = AudioStrip(inp, self.colors)
         tile.selected.connect(self.on_select_input)
         tile.configure.connect(self.configure_input)
         tile.menu_requested.connect(self.on_tile_menu)
         self.tiles[inp.uid] = tile
-        self.tiles_row.insertWidget(self.tiles_row.count() - 1, tile)
+        row = self.tiles_row if inp.is_video else self.mixer_row
+        row.insertWidget(row.count() - 1, tile)
+        self.mixer_hint.setVisible(not any(not i.is_video for i in self.engine.inputs if i.uid in self.tiles))
         if tile.video is not None:
             tile.video.create_display()
 
     def _renumber(self) -> None:
-        for i, inp in enumerate(self.engine.inputs, start=1):
+        videos = [i for i in self.engine.inputs if i.is_video]
+        for i, inp in enumerate(videos, start=1):
             self.tiles[inp.uid].set_index(i)
 
     def _refresh(self) -> None:
@@ -332,6 +402,8 @@ class MainWindow(QMainWindow):
         for inp in e.inputs:
             state = "program" if inp is e.program else "preview" if inp is e.preview else ""
             self.tiles[inp.uid].set_state(state)
+        self.preview_player.set_input(e.preview)
+        self.program_player.set_input(e.program)
         self.preview_title.setText("Vista previa" + (f" · {e.preview.name}" if e.preview else ""))
         self.program_title.setText("En vivo" + (f" · {e.program.name}" if e.program else ""))
 
@@ -350,7 +422,7 @@ class MainWindow(QMainWindow):
 
     @safe
     def configure_input(self, inp) -> None:
-        dlg = InputConfigDialog(inp.source, inp.name, self)
+        dlg = InputConfigDialog(inp.source, inp.name, self, inp=inp, engine=self.engine)
         if dlg.exec() == QDialog.Accepted:
             if dlg.name and dlg.name != inp.name:
                 self.engine.rename_input(inp, dlg.name)
@@ -368,18 +440,60 @@ class MainWindow(QMainWindow):
 
     @safe
     def on_number_key(self, n: int) -> None:
-        if 1 <= n <= len(self.engine.inputs):
-            self.on_select_input(self.engine.inputs[n - 1])
+        videos = [i for i in self.engine.inputs if i.is_video]
+        if 1 <= n <= len(videos):
+            self.on_select_input(videos[n - 1])
 
     @safe
     def on_tile_menu(self, inp, pos) -> None:
         menu = QMenu(self)
         if inp.is_video:
             menu.addAction("Enviar a vista previa", lambda: self.on_select_input(inp))
+            sub = menu.addMenu("Poner en una capa")
+            for n in range(N_OVERLAYS):
+                sub.addAction(f"Capa {n + 1}", lambda n=n: self.assign_overlay(n, inp))
         menu.addAction("Configurar…", lambda: self.configure_input(inp))
         menu.addSeparator()
         menu.addAction("Quitar input", lambda: self.remove_input(inp))
         menu.exec(pos)
+
+    # -- capas (overlays) ---------------------------------------------------
+    def _refresh_overlays(self) -> None:
+        for n, b in enumerate(self.overlay_btns):
+            inp = self.engine.overlay_input(n)
+            on = self.engine.overlay_on(n)
+            b.setProperty("on", "true" if on else "false")
+            b.setToolTip(f"Capa {n + 1}: " + (inp.name if inp else "vacía")
+                         + " · clic = mostrar/ocultar · clic derecho = elegir")
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+    @safe
+    def assign_overlay(self, n: int, inp, show: bool = True) -> None:
+        self.engine.set_overlay(n, inp)
+        if inp is not None and show:
+            self.engine.toggle_overlay(n)
+        self._refresh_overlays()
+        self.cfg["overlays"] = [self.engine.overlay_input(i).name if self.engine.overlay_input(i) else None
+                                for i in range(N_OVERLAYS)]
+        self.save()
+
+    def overlay_menu(self, n: int) -> None:
+        menu = QMenu(self)
+        for inp in self.engine.inputs:
+            if inp.is_video:
+                menu.addAction(inp.name, lambda inp=inp: self.assign_overlay(n, inp))
+        menu.addSeparator()
+        menu.addAction("Vaciar esta capa", lambda: self.assign_overlay(n, None))
+        menu.exec(self.overlay_btns[n].mapToGlobal(QPoint(0, self.overlay_btns[n].height())))
+
+    @safe
+    def on_overlay(self, n: int, *_) -> None:
+        if self.engine.overlay_input(n) is None:
+            self.overlay_menu(n)
+            return
+        self.engine.toggle_overlay(n)
+        self._refresh_overlays()
 
     @safe
     def remove_input(self, inp) -> None:
@@ -392,8 +506,12 @@ class MainWindow(QMainWindow):
         tile = self.tiles.pop(inp.uid)
         tile.shutdown()  # primero se suelta la pantalla, después el input
         self.engine.remove_input(inp)
-        self.tiles_row.removeWidget(tile)
+        parent = tile.parentWidget()
+        if parent is not None and parent.layout() is not None:
+            parent.layout().removeWidget(tile)
         tile.deleteLater()
+        self.mixer_hint.setVisible(not any(not i.is_video for i in self.engine.inputs))
+        self._refresh_overlays()
         self._renumber()
         self._refresh()
         self.save()
@@ -477,6 +595,8 @@ class MainWindow(QMainWindow):
 
     def save(self) -> None:
         if self._engine_ok:
+            self.cfg["overlays"] = [self.engine.overlay_input(i).name if self.engine.overlay_input(i) else None
+                                    for i in range(N_OVERLAYS)]
             config.save(self.cfg, self.engine.export_inputs())
 
     def flash(self, text: str, error: bool = False) -> None:
@@ -486,6 +606,8 @@ class MainWindow(QMainWindow):
     def _tick(self) -> None:
         for tile in self.tiles.values():
             tile.update_level()
+        self.preview_player.refresh()
+        self.program_player.refresh()
         e = self.engine
         parts = []
         if e.recording:

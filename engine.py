@@ -52,6 +52,8 @@ TRANSITIONS = [
 TRANSITION_BY_KEY = {k: (n, i) for k, n, i in TRANSITIONS}
 
 MAX_AUDIO_INPUTS = 5  # canales 1..5
+N_OVERLAYS = 4
+OVERLAY_CHANNEL0 = 10  # canales de video 10..13 (encima del en vivo)
 
 
 def parse_resolution(text: str) -> tuple[int, int]:
@@ -73,6 +75,7 @@ class Input:
         self.scene = None
         self.scene_src = None
         self.item = None
+        self.transform = {"pct": 100, "x": 0, "y": 0}
         self.meter = None
         self.channel: int | None = None
         self.level_db = -100.0
@@ -93,6 +96,7 @@ class Input:
 class Engine:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
+        self.overlays = [None] * N_OVERLAYS  # cada una: dict(inp, scene, scene_src, item, on)
         self.obs = None
         self.W, self.H = parse_resolution(cfg.get("resolution", "1280x720"))
         self.fps = int(cfg.get("fps", 30))
@@ -165,6 +169,11 @@ class Engine:
             get_lib().obs_set_output_source(0, ffi.NULL)
         except Exception:
             pass
+        for n in range(N_OVERLAYS):
+            try:
+                self.clear_overlay(n)
+            except Exception:
+                pass
         for inp in list(self.inputs):
             try:
                 self._release_input(inp)
@@ -230,8 +239,7 @@ class Engine:
                 inp.scene = Scene.create_private(f"escena {self._uid}")
                 inp.scene_src = inp.scene.as_source()
                 inp.item = inp.scene.add(source)
-                inp.item.bounds_type = int(BoundsType.SCALE_INNER)
-                inp.item.bounds = (float(self.W), float(self.H))
+                self._place(inp.item, inp.transform)
                 # Mantiene la fuente "activa" para que las miniaturas se muevan
                 get_lib().obs_source_inc_showing(inp.scene_src._ptr)
             else:
@@ -259,6 +267,76 @@ class Engine:
                 self.set_preview(inp)
         return inp
 
+    # ------------------------------------------------------------------
+    # Tamaño y posición, y capas (overlays)
+    # ------------------------------------------------------------------
+    def _place(self, item, tr: dict) -> None:
+        """100 % = la imagen/video llena la pantalla (sin deformarse). x, y = desplazamiento en píxeles."""
+        from pylibobs import BoundsType
+
+        pct = max(1.0, float(tr.get("pct", 100)))
+        item.alignment = 0
+        item.bounds_type = int(BoundsType.SCALE_INNER)
+        item.bounds_alignment = 0
+        item.bounds = (self.W * pct / 100.0, self.H * pct / 100.0)
+        item.pos = (self.W / 2.0 + float(tr.get("x", 0)), self.H / 2.0 + float(tr.get("y", 0)))
+
+    def set_transform(self, inp: Input, pct: float, x: float, y: float) -> None:
+        inp.transform = {"pct": pct, "x": x, "y": y}
+        if inp.item is not None:
+            self._place(inp.item, inp.transform)
+        for ov in self.overlays:
+            if ov and ov["inp"] is inp:
+                self._place(ov["item"], inp.transform)
+
+    def _channel(self, n: int) -> int:
+        return OVERLAY_CHANNEL0 + n
+
+    def overlay_input(self, n: int):
+        ov = self.overlays[n]
+        return ov["inp"] if ov else None
+
+    def overlay_on(self, n: int) -> bool:
+        ov = self.overlays[n]
+        return bool(ov and ov["on"])
+
+    def clear_overlay(self, n: int) -> None:
+        from pylibobs._ffi import ffi, get_lib
+
+        ov = self.overlays[n]
+        if not ov:
+            return
+        get_lib().obs_set_output_source(self._channel(n), ffi.NULL)
+        try:
+            ov["item"].remove()
+            ov["scene"].release()
+        except Exception:
+            log.exception("Error liberando la capa %d", n + 1)
+        self.overlays[n] = None
+
+    def set_overlay(self, n: int, inp) -> None:
+        """Asigna un input (imagen, video o texto) a la capa n (0..3). Queda apagada."""
+        from pylibobs import Scene
+
+        self.clear_overlay(n)
+        if inp is None or not inp.is_video:
+            return
+        scene = Scene.create_private(f"capa {n + 1}")
+        item = scene.add(inp.source)
+        self._place(item, inp.transform)
+        self.overlays[n] = dict(inp=inp, scene=scene, scene_src=scene.as_source(), item=item, on=False)
+
+    def toggle_overlay(self, n: int) -> bool:
+        from pylibobs._ffi import ffi, get_lib
+
+        ov = self.overlays[n]
+        if not ov:
+            return False
+        ov["on"] = not ov["on"]
+        get_lib().obs_set_output_source(self._channel(n),
+                                        ov["scene_src"]._ptr if ov["on"] else ffi.NULL)
+        return ov["on"]
+
     def _autoselect_device(self, source, prop_name: str) -> None:
         """Elige el primer dispositivo de la lista (si no, la cámara sale negra)."""
         from pylibobs import Properties
@@ -283,6 +361,9 @@ class Engine:
             props.release()
 
     def remove_input(self, inp: Input) -> None:
+        for n, ov in enumerate(self.overlays):
+            if ov and ov["inp"] is inp:
+                self.clear_overlay(n)
         if inp is self.program:
             raise RuntimeError("Ese input está en vivo. Cambia a otro antes de quitarlo.")
         if inp is self.preview:
@@ -383,7 +464,8 @@ class Engine:
             except Exception:
                 settings = {}
             out.append(dict(type=inp.type_key, name=inp.name, settings=settings,
-                            volume=float(inp.source.volume), muted=bool(inp.source.muted)))
+                            volume=float(inp.source.volume), muted=bool(inp.source.muted),
+                            transform=dict(inp.transform)))
         return out
 
     def import_inputs(self, items: list[dict]) -> list[str]:
@@ -396,6 +478,9 @@ class Engine:
                     inp.source.volume = float(it["volume"])
                 if it.get("muted"):
                     inp.source.muted = True
+                if it.get("transform"):
+                    tr = it["transform"]
+                    self.set_transform(inp, tr.get("pct", 100), tr.get("x", 0), tr.get("y", 0))
             except Exception as exc:
                 log.exception("No se pudo restaurar %s", it.get("name"))
                 problems.append(f"{it.get('name', '?')}: {exc}")

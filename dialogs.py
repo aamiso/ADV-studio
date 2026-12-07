@@ -309,8 +309,9 @@ class PropertiesForm(QWidget):
 
 
 class InputConfigDialog(QDialog):
-    def __init__(self, source, name: str, parent=None) -> None:
+    def __init__(self, source, name: str, parent=None, inp=None, engine=None) -> None:
         super().__init__(parent)
+        self.inp, self.engine = inp, engine
         self.setWindowTitle(f"Configurar · {name}")
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
@@ -320,6 +321,29 @@ class InputConfigDialog(QDialog):
         self.name_edit = QLineEdit(name)
         top.addRow("Nombre", self.name_edit)
         lay.addLayout(top)
+
+        self.pct = self.dx = self.dy = None
+        if inp is not None and engine is not None and inp.is_video:
+            tr = inp.transform
+            box = QFormLayout()
+            self.pct = QSpinBox()
+            self.pct.setRange(1, 400)
+            self.pct.setSuffix(" %")
+            self.pct.setValue(int(tr.get("pct", 100)))
+            self.pct.setToolTip("100 % = llena la pantalla sin deformarse. Menos = más pequeño.")
+            self.dx = QSpinBox()
+            self.dx.setRange(-4000, 4000)
+            self.dx.setSuffix(" px")
+            self.dx.setValue(int(tr.get("x", 0)))
+            self.dy = QSpinBox()
+            self.dy.setRange(-4000, 4000)
+            self.dy.setSuffix(" px")
+            self.dy.setValue(int(tr.get("y", 0)))
+            box.addRow("Tamaño en pantalla", self.pct)
+            box.addRow("Mover a la derecha (+) / izquierda (−)", self.dx)
+            box.addRow("Mover hacia abajo (+) / arriba (−)", self.dy)
+            lay.addWidget(QLabel("Tamaño y posición cuando sale en escena"))
+            lay.addLayout(box)
 
         self.form = PropertiesForm(source)
         scroll = QScrollArea()
@@ -338,8 +362,13 @@ class InputConfigDialog(QDialog):
         cancel.clicked.connect(self.reject)
         lay.addWidget(buttons)
 
+    def _apply_transform(self) -> None:
+        if self.pct is not None:
+            self.engine.set_transform(self.inp, self.pct.value(), self.dx.value(), self.dy.value())
+
     def _apply(self, *_) -> None:
         try:
+            self._apply_transform()
             self.form.apply()
             self.form.rebuild()  # algunas opciones dependen de otras (p. ej. resoluciones)
         except Exception:
@@ -347,6 +376,7 @@ class InputConfigDialog(QDialog):
 
     def _accept(self, *_) -> None:
         try:
+            self._apply_transform()
             self.form.apply()
         except Exception:
             log.exception("Error al aplicar la configuración")

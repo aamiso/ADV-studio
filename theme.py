@@ -51,6 +51,7 @@ QFrame#tile[state="program"] {{ border: 2px solid {c['danger']}; }}
 QFrame#videoFrame {{ background: #111113; border: 2px solid {c['border']}; border-radius: 10px; }}
 QFrame#videoFrame[role="preview"] {{ border-color: {c['accent']}; }}
 QFrame#videoFrame[role="program"] {{ border-color: {c['danger']}; }}
+QFrame#mixer {{ background: transparent; border-left: 1px solid {c['border']}; }}
 QFrame#bottomBar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
 
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QFontComboBox {{
@@ -68,6 +69,10 @@ QCheckBox {{ spacing: 6px; }}
 QSlider::groove:horizontal {{ height: 4px; background: {c['meter_bg']}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ background: {c['text']}; width: 12px; margin: -5px 0; border-radius: 6px; }}
 QSlider::sub-page:horizontal {{ background: {c['sub']}; border-radius: 2px; }}
+QSlider::groove:vertical {{ width: 4px; background: {c['meter_bg']}; border-radius: 2px; }}
+QSlider::handle:vertical {{ background: {c['text']}; height: 12px; margin: 0 -5px; border-radius: 6px; }}
+QSlider::sub-page:vertical {{ background: {c['meter_bg']}; }}
+QSlider::add-page:vertical {{ background: {c['sub']}; border-radius: 2px; }}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollBar:horizontal {{ height: 10px; background: transparent; }}
 QScrollBar::handle:horizontal {{ background: {c['border']}; border-radius: 5px; min-width: 30px; }}
