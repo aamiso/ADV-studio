@@ -1,0 +1,47 @@
+name: Armar programa (.exe)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Comprobar que el motor carga (informativo)
+        continue-on-error: true
+        run: python -c "import pylibobs; from pylibobs._ffi import get_lib; print('libobs version:', get_lib().obs_get_version_string())"
+
+      - name: Armar el programa
+        run: >
+          pyinstaller --noconfirm --windowed
+          --name ADV-Transmiter-Studio
+          --collect-all pylibobs
+          main.py
+
+      - name: Mostrar lo que quedó dentro del programa
+        run: |
+          Get-ChildItem dist/ADV-Transmiter-Studio | Select-Object -First 40 | Format-Table Name, Length
+          (Get-ChildItem dist/ADV-Transmiter-Studio -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
+
+      - name: Subir el programa para descargarlo
+        uses: actions/upload-artifact@v4
+        with:
+          name: ADV-Transmiter-Studio-windows
+          path: dist/ADV-Transmiter-Studio
+          if-no-files-found: error
