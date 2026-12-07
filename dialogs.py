@@ -1,0 +1,445 @@
+"""Ventanas: agregar input, configurar un input (cualquier tipo) y configuración general."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QPlainTextEdit, QPushButton, QSpinBox, QTabWidget, QVBoxLayout,
+                               QWidget)
+
+from config import STREAM_PRESETS
+from engine import INPUT_TYPES
+
+log = logging.getLogger("adv.dialogs")
+
+
+# ==========================================================================
+# Agregar input
+# ==========================================================================
+class AddInputDialog(QDialog):
+    def __init__(self, engine, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Agregar input")
+        self.setMinimumWidth(380)
+        self.engine = engine
+        self.type_key: str | None = None
+        self._name_touched = False
+
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+        lay.addWidget(QLabel("¿Qué quieres agregar?"))
+
+        self.list = QListWidget()
+        for key, spec in INPUT_TYPES.items():
+            ok = engine.is_type_available(key)
+            item = QListWidgetItem(spec["label"] + ("" if ok else "  (no disponible)"))
+            item.setData(Qt.UserRole, key)
+            if not ok:
+                item.setFlags(Qt.NoItemFlags)
+            self.list.addItem(item)
+        self.list.currentItemChanged.connect(self._on_pick)
+        self.list.itemDoubleClicked.connect(lambda *_: self.accept())
+        lay.addWidget(self.list)
+
+        lay.addWidget(QLabel("Nombre"))
+        self.name_edit = QLineEdit()
+        self.name_edit.textEdited.connect(lambda *_: setattr(self, "_name_touched", True))
+        lay.addWidget(self.name_edit)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok)
+        buttons.button(QDialogButtonBox.Ok).setText("Aceptar")
+        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+        for i in range(self.list.count()):
+            if self.list.item(i).flags() & Qt.ItemIsEnabled:
+                self.list.setCurrentRow(i)
+                break
+
+    def _on_pick(self, item, _prev) -> None:
+        if item is None:
+            return
+        key = item.data(Qt.UserRole)
+        self.type_key = key
+        if not self._name_touched:
+            self.name_edit.setText(self.engine.unique_name(INPUT_TYPES[key]["base"]))
+
+    def accept(self) -> None:
+        if self.type_key is None:
+            return
+        super().accept()
+
+    @property
+    def name(self) -> str:
+        return self.name_edit.text().strip()
+
+
+# ==========================================================================
+# Configurar un input (formulario generado desde las propiedades del motor)
+# ==========================================================================
+def _abgr_to_qcolor(v: int) -> QColor:
+    v &= 0xFFFFFFFF
+    return QColor(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF)
+
+
+def _qcolor_to_abgr(c: QColor) -> int:
+    return (c.alpha() << 24) | (c.blue() << 16) | (c.green() << 8) | c.red()
+
+
+class PropertiesForm(QWidget):
+    """Muestra las opciones de CUALQUIER input (cámara, audio, imagen, video, texto...)."""
+
+    def __init__(self, source, parent=None) -> None:
+        super().__init__(parent)
+        self.source = source
+        self._getters: dict[str, callable] = {}
+        self._form = QFormLayout(self)
+        self._form.setContentsMargins(0, 0, 0, 0)
+        self._form.setVerticalSpacing(8)
+        self.rebuild()
+
+    def rebuild(self) -> None:
+        from pylibobs import Properties, PropertyType
+
+        while self._form.rowCount():
+            self._form.removeRow(0)
+        self._getters.clear()
+
+        props = Properties.from_source(self.source)
+        settings = self.source.get_settings()
+        try:
+            for prop in props:
+                if not prop.visible:
+                    continue
+                try:
+                    made = self._make(prop, settings)
+                except Exception:
+                    log.exception("No se pudo mostrar la opción %s", prop.name)
+                    continue
+                if made is None:
+                    continue
+                widget, getter = made
+                widget.setEnabled(bool(prop.enabled))
+                if prop.type == PropertyType.BOOL:
+                    self._form.addRow(widget)
+                else:
+                    self._form.addRow(prop.description or prop.name, widget)
+                self._getters[prop.name] = getter
+        finally:
+            props.release()
+
+        if not self._getters:
+            self._form.addRow(QLabel("Este input no tiene opciones para cambiar."))
+
+    # ------------------------------------------------------------------
+    def _make(self, prop, s):
+        from pylibobs import ComboFormat, PropertyType
+
+        t, name = prop.type, prop.name
+
+        if t == PropertyType.BOOL:
+            w = QCheckBox(prop.description or name)
+            w.setChecked(s.get_bool(name))
+            return w, w.isChecked
+
+        if t == PropertyType.INT:
+            w = QSpinBox()
+            r = prop.int_range
+            w.setRange(int(r.min) if r else -2_000_000_000, int(r.max) if r else 2_000_000_000)
+            if r and r.suffix:
+                w.setSuffix(" " + r.suffix)
+            w.setValue(s.get_int(name))
+            return w, w.value
+
+        if t == PropertyType.FLOAT:
+            w = QDoubleSpinBox()
+            r = prop.float_range
+            w.setRange(r.min if r else -1e9, r.max if r else 1e9)
+            if r and r.step:
+                w.setSingleStep(r.step)
+            if r and r.suffix:
+                w.setSuffix(" " + r.suffix)
+            w.setValue(s.get_double(name))
+            return w, w.value
+
+        if t == PropertyType.TEXT:
+            info = prop.text_info
+            kind = info.type if info else 0
+            if kind == 3:  # solo informativo
+                lab = QLabel(s.get_string(name) or prop.description or "")
+                lab.setWordWrap(True)
+                return lab, None
+            if kind == 2:
+                w = QPlainTextEdit()
+                w.setPlainText(s.get_string(name))
+                w.setFixedHeight(90)
+                return w, w.toPlainText
+            w = QLineEdit(s.get_string(name))
+            if kind == 1:
+                w.setEchoMode(QLineEdit.Password)
+            return w, w.text
+
+        if t == PropertyType.PATH:
+            box = QWidget()
+            hl = QHBoxLayout(box)
+            hl.setContentsMargins(0, 0, 0, 0)
+            edit = QLineEdit(s.get_string(name))
+            btn = QPushButton("Elegir…")
+            info = prop.path_info
+            kind = info.type if info else 0
+            flt = info.filter if info and info.filter else "Todos los archivos (*.*)"
+
+            def pick(*_):
+                start = edit.text() or (info.default_path if info else "")
+                if kind == 1:
+                    chosen = QFileDialog.getExistingDirectory(self, "Elegir carpeta", start)
+                elif kind == 2:
+                    chosen, _f = QFileDialog.getSaveFileName(self, "Guardar como", start, flt)
+                else:
+                    chosen, _f = QFileDialog.getOpenFileName(self, "Elegir archivo", start, flt)
+                if chosen:
+                    edit.setText(chosen)
+
+            btn.clicked.connect(pick)
+            hl.addWidget(edit, 1)
+            hl.addWidget(btn)
+            return box, edit.text
+
+        if t == PropertyType.LIST:
+            w = QComboBox()
+            fmt = prop.format
+            if fmt == ComboFormat.INT:
+                cur = s.get_int(name)
+            elif fmt == ComboFormat.FLOAT:
+                cur = s.get_double(name)
+            elif fmt == ComboFormat.BOOL:
+                cur = s.get_bool(name)
+            else:
+                cur = s.get_string(name)
+            for it in prop.items:
+                w.addItem(it.name, it.value)
+                if it.disabled:
+                    w.model().item(w.count() - 1).setEnabled(False)
+            idx = w.findData(cur)
+            if idx < 0 and cur not in ("", None):
+                w.addItem(str(cur), cur)
+                idx = w.count() - 1
+            if idx >= 0:
+                w.setCurrentIndex(idx)
+            return w, w.currentData
+
+        if t in (PropertyType.COLOR, PropertyType.COLOR_ALPHA):
+            state = {"color": _abgr_to_qcolor(s.get_int(name, 0xFFFFFFFF))}
+            btn = QPushButton("Elegir color")
+
+            def paint():
+                c = state["color"]
+                btn.setStyleSheet(f"QPushButton {{ background: {c.name()}; "
+                                  f"color: {'black' if c.lightness() > 140 else 'white'}; }}")
+
+            def pick(*_):
+                opts = QColorDialog.ShowAlphaChannel if t == PropertyType.COLOR_ALPHA else QColorDialog.ColorDialogOption(0)
+                c = QColorDialog.getColor(state["color"], self, "Elegir color", opts)
+                if c.isValid():
+                    state["color"] = c
+                    paint()
+
+            paint()
+            btn.clicked.connect(pick)
+            return btn, lambda: _qcolor_to_abgr(state["color"])
+
+        if t == PropertyType.FONT:
+            obj = s.get_obj(name)
+            face = obj.get_string("face", "Arial") if obj else "Arial"
+            size = obj.get_int("size", 64) if obj else 64
+            flags = obj.get_int("flags", 0) if obj else 0
+            box = QWidget()
+            hl = QHBoxLayout(box)
+            hl.setContentsMargins(0, 0, 0, 0)
+            fc = QFontComboBox()
+            fc.setCurrentFont(QFont(face))
+            sp = QSpinBox()
+            sp.setRange(6, 400)
+            sp.setValue(size or 64)
+            bold = QCheckBox("Negrita")
+            bold.setChecked(bool(flags & 1))
+            ital = QCheckBox("Cursiva")
+            ital.setChecked(bool(flags & 2))
+            for x in (fc, sp, bold, ital):
+                hl.addWidget(x)
+
+            def get_font():
+                f = (1 if bold.isChecked() else 0) | (2 if ital.isChecked() else 0)
+                style = " ".join(x for x, on in (("Bold", bold.isChecked()), ("Italic", ital.isChecked())) if on)
+                return {"face": fc.currentFont().family(), "size": sp.value(),
+                        "flags": f, "style": style or "Regular"}
+
+            return box, get_font
+
+        return None  # botones, grupos y otros: por ahora no se muestran
+
+    # ------------------------------------------------------------------
+    def collect(self) -> dict:
+        return {name: getter() for name, getter in self._getters.items() if getter is not None}
+
+    def apply(self) -> None:
+        self.source.update(self.collect())
+
+
+class InputConfigDialog(QDialog):
+    def __init__(self, source, name: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Configurar · {name}")
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        lay.setSpacing(12)
+
+        top = QFormLayout()
+        self.name_edit = QLineEdit(name)
+        top.addRow("Nombre", self.name_edit)
+        lay.addLayout(top)
+
+        self.form = PropertiesForm(source)
+        lay.addWidget(self.form)
+
+        buttons = QDialogButtonBox()
+        self.apply_btn = buttons.addButton("Aplicar", QDialogButtonBox.ApplyRole)
+        ok = buttons.addButton("Aceptar", QDialogButtonBox.AcceptRole)
+        cancel = buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        ok.setObjectName("primary")
+        self.apply_btn.clicked.connect(self._apply)
+        ok.clicked.connect(self._accept)
+        cancel.clicked.connect(self.reject)
+        lay.addWidget(buttons)
+
+    def _apply(self, *_) -> None:
+        try:
+            self.form.apply()
+            self.form.rebuild()  # algunas opciones dependen de otras (p. ej. resoluciones)
+        except Exception:
+            log.exception("Error al aplicar la configuración")
+
+    def _accept(self, *_) -> None:
+        try:
+            self.form.apply()
+        except Exception:
+            log.exception("Error al aplicar la configuración")
+        self.accept()
+
+    @property
+    def name(self) -> str:
+        return self.name_edit.text().strip()
+
+
+# ==========================================================================
+# Configuración general de la app
+# ==========================================================================
+class SettingsDialog(QDialog):
+    def __init__(self, cfg: dict, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Configuración")
+        self.setMinimumWidth(500)
+        self.cfg = dict(cfg)
+        lay = QVBoxLayout(self)
+        tabs = QTabWidget()
+        lay.addWidget(tabs)
+
+        # --- Video --------------------------------------------------------
+        t1 = QWidget()
+        f1 = QFormLayout(t1)
+        self.res = QComboBox()
+        for r in ("1280x720", "1920x1080"):
+            self.res.addItem(r.replace("x", " × "), r)
+        self.res.setCurrentIndex(max(self.res.findData(cfg["resolution"]), 0))
+        self.fps = QComboBox()
+        for v in (25, 30, 60):
+            self.fps.addItem(f"{v} fps", v)
+        self.fps.setCurrentIndex(max(self.fps.findData(int(cfg["fps"])), 0))
+        self.vbr = QSpinBox()
+        self.vbr.setRange(500, 20000)
+        self.vbr.setSingleStep(500)
+        self.vbr.setSuffix(" kbps")
+        self.vbr.setValue(int(cfg["video_bitrate"]))
+        self.abr = QComboBox()
+        for v in (96, 128, 160, 192, 256):
+            self.abr.addItem(f"{v} kbps", v)
+        self.abr.setCurrentIndex(max(self.abr.findData(int(cfg["audio_bitrate"])), 0))
+        f1.addRow("Resolución", self.res)
+        f1.addRow("Fotogramas", self.fps)
+        f1.addRow("Calidad de video", self.vbr)
+        f1.addRow("Calidad de audio", self.abr)
+        note = QLabel("La resolución y los fotogramas se aplican la próxima vez que abras el programa.")
+        note.setObjectName("sub")
+        note.setWordWrap(True)
+        f1.addRow(note)
+        tabs.addTab(t1, "Video")
+
+        # --- Transmisión --------------------------------------------------
+        t2 = QWidget()
+        f2 = QFormLayout(t2)
+        self.preset = QComboBox()
+        for name in STREAM_PRESETS:
+            self.preset.addItem(name)
+        self.preset.setCurrentText(cfg.get("stream_preset", "YouTube"))
+        self.preset.currentTextChanged.connect(self._on_preset)
+        self.url = QLineEdit(cfg.get("stream_url", ""))
+        self.url.setPlaceholderText("rtmp://… o srt://…")
+        self.key = QLineEdit(cfg.get("stream_key", ""))
+        self.key.setEchoMode(QLineEdit.Password)
+        self.key.setPlaceholderText("Solo para YouTube o Facebook")
+        f2.addRow("Destino", self.preset)
+        f2.addRow("Dirección del servidor", self.url)
+        f2.addRow("Clave de transmisión", self.key)
+        tabs.addTab(t2, "Transmisión")
+
+        # --- Grabación ----------------------------------------------------
+        t3 = QWidget()
+        f3 = QFormLayout(t3)
+        row = QWidget()
+        hl = QHBoxLayout(row)
+        hl.setContentsMargins(0, 0, 0, 0)
+        self.rec_dir = QLineEdit(cfg.get("record_dir", ""))
+        pick = QPushButton("Elegir…")
+        pick.clicked.connect(self._pick_dir)
+        hl.addWidget(self.rec_dir, 1)
+        hl.addWidget(pick)
+        f3.addRow("Guardar grabaciones en", row)
+        tabs.addTab(t3, "Grabación")
+
+        buttons = QDialogButtonBox()
+        ok = buttons.addButton("Guardar", QDialogButtonBox.AcceptRole)
+        cancel = buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        ok.setObjectName("primary")
+        ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        lay.addWidget(buttons)
+
+    def _on_preset(self, name: str) -> None:
+        url = STREAM_PRESETS.get(name, "")
+        if name != "Otro" or not self.url.text():
+            self.url.setText(url)
+
+    def _pick_dir(self, *_) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Carpeta de grabaciones", self.rec_dir.text())
+        if d:
+            self.rec_dir.setText(d)
+
+    def values(self) -> dict:
+        return {
+            "resolution": self.res.currentData(),
+            "fps": self.fps.currentData(),
+            "video_bitrate": self.vbr.value(),
+            "audio_bitrate": self.abr.currentData(),
+            "stream_preset": self.preset.currentText(),
+            "stream_url": self.url.text().strip(),
+            "stream_key": self.key.text().strip(),
+            "record_dir": str(Path(self.rec_dir.text().strip() or self.cfg["record_dir"])),
+        }

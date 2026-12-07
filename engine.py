@@ -1,0 +1,507 @@
+"""
+Motor de transmisión (envuelve libobs a través de pylibobs).
+
+Idea general, para entenderlo rápido:
+  * Cada input de video (cámara, imagen, video, texto...) vive en su propia
+    "escena" de una sola fuente. Así cada input se puede mandar a Vista previa
+    o En vivo como un bloque.
+  * El canal 0 de salida de libobs es una "transición". Lo que esa transición
+    muestra es lo que está EN VIVO (y es lo que se graba y transmite).
+  * Los inputs de audio se conectan a los canales 1 a 5 y se mezclan siempre.
+
+Todo se usa desde el hilo principal de la interfaz.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+
+log = logging.getLogger("adv.engine")
+
+# --------------------------------------------------------------------------
+# Tipos de input que se pueden agregar
+#   kinds: nombres internos de libobs, en orden de preferencia
+# --------------------------------------------------------------------------
+INPUT_TYPES: dict[str, dict] = {
+    "camera": dict(label="Cámara o capturadora de video", kinds=["dshow_input"],
+                   video=True, base="Cámara"),
+    "screen": dict(label="Captura de pantalla", kinds=["monitor_capture", "display_capture"],
+                   video=True, base="Pantalla"),
+    "image": dict(label="Imagen", kinds=["image_source"], video=True, base="Imagen"),
+    "video": dict(label="Video", kinds=["ffmpeg_source"], video=True, base="Video"),
+    "text": dict(label="Título o texto",
+                 kinds=["text_gdiplus_v3", "text_gdiplus_v2", "text_gdiplus"],
+                 video=True, base="Título"),
+    "mic": dict(label="Entrada de audio (micrófono)", kinds=["wasapi_input_capture"],
+                video=False, base="Micrófono"),
+    "desktop_audio": dict(label="Audio de la computadora", kinds=["wasapi_output_capture"],
+                          video=False, base="Audio PC"),
+}
+
+# clave, nombre en pantalla, id interno de libobs
+TRANSITIONS = [
+    ("cut", "Corte", "cut_transition"),
+    ("fade", "Fundido", "fade_transition"),
+    ("swipe", "Barrido", "swipe_transition"),
+    ("slide", "Deslizar", "slide_transition"),
+    ("fade_black", "Fundido a negro", "fade_to_color_transition"),
+]
+TRANSITION_BY_KEY = {k: (n, i) for k, n, i in TRANSITIONS}
+
+MAX_AUDIO_INPUTS = 5  # canales 1..5
+
+
+def parse_resolution(text: str) -> tuple[int, int]:
+    try:
+        w, h = text.lower().split("x")
+        return int(w), int(h)
+    except Exception:
+        return 1280, 720
+
+
+class Input:
+    """Un input de la lista (cámara, imagen, micrófono...)."""
+
+    def __init__(self, uid: int, type_key: str, name: str, source) -> None:
+        self.uid = uid
+        self.type_key = type_key
+        self.name = name
+        self.source = source
+        self.scene = None
+        self.scene_src = None
+        self.item = None
+        self.meter = None
+        self.channel: int | None = None
+        self.level_db = -100.0
+
+    @property
+    def is_video(self) -> bool:
+        return bool(INPUT_TYPES[self.type_key]["video"])
+
+    @property
+    def is_audio(self) -> bool:
+        return not self.is_video
+
+    @property
+    def scene_ptr(self):
+        return self.scene_src._ptr if self.scene_src is not None else None
+
+
+class Engine:
+    def __init__(self, cfg: dict) -> None:
+        self.cfg = cfg
+        self.obs = None
+        self.W, self.H = parse_resolution(cfg.get("resolution", "1280x720"))
+        self.fps = int(cfg.get("fps", 30))
+
+        self.inputs: list[Input] = []
+        self.program: Input | None = None
+        self.preview: Input | None = None
+        self.preview_ptr = None  # lo lee el hilo gráfico de libobs
+
+        self.available_inputs: set[str] = set()
+        self.available_outputs: set[str] = set()
+        self.available_transitions: set[str] = set()
+
+        self._uid = 0
+        self._transitions: dict[str, object] = {}
+        self._active_t = None
+
+        self._venc = None
+        self._aenc = None
+        self.rec_output = None
+        self.rec_path: Path | None = None
+        self.rec_started = 0.0
+        self.stream_output = None
+        self.stream_service = None
+        self.stream_started = 0.0
+
+    # ------------------------------------------------------------------
+    # Arranque y cierre
+    # ------------------------------------------------------------------
+    def start(self) -> None:
+        from pylibobs import (OBSContext, enum_encoder_types, enum_input_types2,
+                              enum_output_types, enum_transition_types)
+
+        log.info("Iniciando libobs (%sx%s a %s fps)", self.W, self.H, self.fps)
+        self.obs = OBSContext(locale="es-ES")
+        self.obs.startup()
+        self.obs.set_video(self.W, self.H, fps_num=self.fps)
+        self.obs.set_audio()
+        self.obs.load_modules()
+        if self.obs.failed_modules:
+            log.warning("Módulos que no cargaron: %s", self.obs.failed_modules)
+        log.info("libobs versión %s", self.obs.version)
+
+        for t in enum_input_types2():
+            self.available_inputs.add(t.id)
+            self.available_inputs.add(t.unversioned_id)
+        self.available_outputs = set(enum_output_types())
+        self.available_transitions = set(enum_transition_types())
+        log.info("Inputs disponibles: %s", sorted(self.available_inputs))
+        log.info("Transiciones disponibles: %s", sorted(self.available_transitions))
+        log.info("Salidas disponibles: %s", sorted(self.available_outputs))
+        log.info("Encoders disponibles: %s", enum_encoder_types())
+
+        self._use_transition("fade" if self._transition_ok("fade") else "cut")
+
+    def shutdown(self) -> None:
+        for fn in (self.stop_recording, self.stop_stream):
+            try:
+                fn()
+            except Exception:
+                log.exception("Error al detener una salida")
+        try:
+            from pylibobs._ffi import ffi, get_lib
+
+            get_lib().obs_set_output_source(0, ffi.NULL)
+        except Exception:
+            pass
+        for inp in list(self.inputs):
+            try:
+                self._release_input(inp)
+            except Exception:
+                log.exception("Error al liberar %s", inp.name)
+        self.inputs.clear()
+        self.program = self.preview = None
+        self.preview_ptr = None
+        for t in self._transitions.values():
+            try:
+                t.release()
+            except Exception:
+                pass
+        self._transitions.clear()
+        try:
+            if self.obs is not None:
+                self.obs.shutdown()
+        except Exception:
+            log.exception("Error en obs.shutdown")
+
+    # ------------------------------------------------------------------
+    # Inputs
+    # ------------------------------------------------------------------
+    def resolve_kind(self, type_key: str) -> str | None:
+        for kind in INPUT_TYPES[type_key]["kinds"]:
+            if kind in self.available_inputs:
+                return kind
+        return None
+
+    def is_type_available(self, type_key: str) -> bool:
+        return self.resolve_kind(type_key) is not None
+
+    def unique_name(self, base: str) -> str:
+        names = {i.name for i in self.inputs}
+        n = 1
+        while f"{base} {n}" in names:
+            n += 1
+        return f"{base} {n}"
+
+    def add_input(self, type_key: str, name: str | None = None,
+                  settings: dict | None = None) -> Input:
+        from pylibobs import BoundsType, Scene, Source, VolumeMeter
+        from pylibobs._ffi import get_lib
+
+        spec = INPUT_TYPES[type_key]
+        kind = self.resolve_kind(type_key)
+        if kind is None:
+            raise RuntimeError(
+                f"Este tipo de input no está disponible en este equipo ({spec['label']})."
+            )
+        if not spec["video"] and sum(1 for i in self.inputs if i.is_audio) >= MAX_AUDIO_INPUTS:
+            raise RuntimeError(f"Por ahora se permiten hasta {MAX_AUDIO_INPUTS} inputs de audio.")
+
+        name = (name or "").strip() or self.unique_name(spec["base"])
+        self._uid += 1
+        source = Source.create(kind, f"{name} [{self._uid}]", settings or {})
+        inp = Input(self._uid, type_key, name, source)
+
+        try:
+            if spec["video"]:
+                inp.scene = Scene.create_private(f"escena {self._uid}")
+                inp.scene_src = inp.scene.as_source()
+                inp.item = inp.scene.add(source)
+                inp.item.bounds_type = int(BoundsType.SCALE_INNER)
+                inp.item.bounds = (float(self.W), float(self.H))
+                # Mantiene la fuente "activa" para que las miniaturas se muevan
+                get_lib().obs_source_inc_showing(inp.scene_src._ptr)
+            else:
+                used = {i.channel for i in self.inputs if i.channel}
+                inp.channel = next(c for c in range(1, MAX_AUDIO_INPUTS + 1) if c not in used)
+                get_lib().obs_set_output_source(inp.channel, source._ptr)
+                inp.meter = VolumeMeter.create()
+                inp.meter.attach(source)
+                inp.meter.add_callback(lambda mag, pk, ip, _i=inp: setattr(
+                    _i, "level_db", max(pk[0], pk[1])))
+        except Exception:
+            try:
+                source.release()
+            except Exception:
+                pass
+            raise
+
+        self.inputs.append(inp)
+        log.info("Input agregado: %s (%s)", name, kind)
+
+        if inp.is_video:
+            if self.program is None:
+                self._set_program_direct(inp)
+            elif self.preview is None:
+                self.set_preview(inp)
+        return inp
+
+    def remove_input(self, inp: Input) -> None:
+        if inp is self.program:
+            raise RuntimeError("Ese input está en vivo. Cambia a otro antes de quitarlo.")
+        if inp is self.preview:
+            self.set_preview(None)
+        self._release_input(inp)
+        self.inputs.remove(inp)
+        log.info("Input quitado: %s", inp.name)
+
+    def _release_input(self, inp: Input) -> None:
+        from pylibobs._ffi import ffi, get_lib
+
+        lib = get_lib()
+        if inp.meter is not None:
+            try:
+                inp.meter.release()
+            except Exception:
+                pass
+            inp.meter = None
+        if inp.channel:
+            lib.obs_set_output_source(inp.channel, ffi.NULL)
+        if inp.scene is not None:
+            try:
+                lib.obs_source_dec_showing(inp.scene_src._ptr)
+                inp.item.remove()
+                inp.scene.release()
+            except Exception:
+                log.exception("Error liberando escena de %s", inp.name)
+        try:
+            inp.source.release()
+        except Exception:
+            pass
+
+    def rename_input(self, inp: Input, name: str) -> None:
+        inp.name = name.strip() or inp.name
+
+    # ------------------------------------------------------------------
+    # Vista previa y en vivo
+    # ------------------------------------------------------------------
+    def set_preview(self, inp: Input | None) -> None:
+        self.preview = inp
+        self.preview_ptr = inp.scene_ptr if inp is not None else None
+
+    def _transition_ok(self, key: str) -> bool:
+        return TRANSITION_BY_KEY[key][1] in self.available_transitions
+
+    def available_transition_list(self) -> list[tuple[str, str]]:
+        return [(k, n) for k, n, i in TRANSITIONS if i in self.available_transitions]
+
+    def _use_transition(self, key: str) -> None:
+        """Hace que la transición `key` sea la que alimenta la salida en vivo."""
+        from pylibobs import Transition
+        from pylibobs._ffi import get_lib
+
+        t = self._transitions.get(key)
+        if t is None:
+            name, obs_id = TRANSITION_BY_KEY[key]
+            t = Transition.create(obs_id, f"transicion {key}")
+            self._transitions[key] = t
+        if t is self._active_t:
+            return
+        if self.program is not None and self.program.scene_src is not None:
+            t.set_source(self.program.scene_src)
+        else:
+            t.clear()
+        t.set_size(self.W, self.H)
+        get_lib().obs_set_output_source(0, t._ptr)
+        self._active_t = t
+
+    def _set_program_direct(self, inp: Input) -> None:
+        """Pone un input en vivo sin transición (solo al agregar el primero)."""
+        self.program = inp
+        self._active_t.set_source(inp.scene_src)
+
+    def take(self, key: str, duration_ms: int) -> bool:
+        """Pasa lo que hay en Vista previa a En vivo con la transición elegida."""
+        if self.preview is None or self.preview is self.program:
+            return False
+        if not self._transition_ok(key):
+            key = "cut"
+        self._use_transition(key)
+        t = self._active_t
+        t.set_size(self.W, self.H)
+        dur = 0 if key == "cut" else int(duration_ms)
+        if not t.start(self.preview.scene_src, dur):
+            return False  # ya había una transición en curso
+        self.program, self.preview = self.preview, self.program
+        self.set_preview(self.preview)
+        return True
+
+    # ------------------------------------------------------------------
+    # Guardar / cargar inputs
+    # ------------------------------------------------------------------
+    def export_inputs(self) -> list[dict]:
+        out = []
+        for inp in self.inputs:
+            try:
+                settings = json.loads(inp.source.get_settings().to_json())
+            except Exception:
+                settings = {}
+            out.append(dict(type=inp.type_key, name=inp.name, settings=settings,
+                            volume=float(inp.source.volume), muted=bool(inp.source.muted)))
+        return out
+
+    def import_inputs(self, items: list[dict]) -> list[str]:
+        """Recrea los inputs guardados. Devuelve los avisos de los que fallaron."""
+        problems = []
+        for it in items:
+            try:
+                inp = self.add_input(it["type"], it.get("name"), it.get("settings") or {})
+                if "volume" in it:
+                    inp.source.volume = float(it["volume"])
+                if it.get("muted"):
+                    inp.source.muted = True
+            except Exception as exc:
+                log.exception("No se pudo restaurar %s", it.get("name"))
+                problems.append(f"{it.get('name', '?')}: {exc}")
+        return problems
+
+    # ------------------------------------------------------------------
+    # Grabación y transmisión
+    # ------------------------------------------------------------------
+    def _ensure_encoders(self) -> None:
+        """Un solo encoder compartido por grabación y transmisión (menos CPU)."""
+        from pylibobs import AudioEncoder, VideoEncoder, enum_encoder_types
+
+        if self._venc is not None:
+            return
+        if "obs_x264" not in set(enum_encoder_types()):
+            raise RuntimeError("No se encontró el encoder de video (x264) en el motor.")
+        self._venc = VideoEncoder.create("obs_x264", "adv_video", {
+            "rate_control": "CBR",
+            "bitrate": int(self.cfg.get("video_bitrate", 4000)),
+            "keyint_sec": 2,
+            "preset": "veryfast",
+            "profile": "high",
+        })
+        self._aenc = AudioEncoder.create("ffmpeg_aac", "adv_audio",
+                                         {"bitrate": int(self.cfg.get("audio_bitrate", 160))})
+
+    def _release_encoders_if_idle(self) -> None:
+        if self.rec_output is None and self.stream_output is None:
+            for enc in (self._venc, self._aenc):
+                try:
+                    if enc is not None:
+                        enc.release()
+                except Exception:
+                    pass
+            self._venc = self._aenc = None
+
+    def start_recording(self) -> Path:
+        from pylibobs import Output
+
+        if self.rec_output is not None:
+            raise RuntimeError("Ya se está grabando.")
+        folder = Path(self.cfg.get("record_dir") or Path.home() / "Videos")
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"culto-{time.strftime('%Y-%m-%d_%H-%M-%S')}.mp4"
+        out_id = "mp4_output" if "mp4_output" in self.available_outputs else "ffmpeg_muxer"
+        self._ensure_encoders()
+        out = Output.create(out_id, "adv_rec", {"path": str(path)})
+        try:
+            out.set_video_encoder(self._venc)
+            out.set_audio_encoder(self._aenc)
+            if not out.start():
+                raise RuntimeError(out.last_error or "No se pudo iniciar la grabación.")
+        except Exception:
+            out.release()
+            self._release_encoders_if_idle()
+            raise
+        self.rec_output, self.rec_path, self.rec_started = out, path, time.time()
+        log.info("Grabando en %s (%s)", path, out_id)
+        return path
+
+    def stop_recording(self) -> None:
+        out, self.rec_output = self.rec_output, None
+        if out is None:
+            return
+        try:
+            out.stop(wait=True)
+        finally:
+            out.release()
+            self._release_encoders_if_idle()
+        log.info("Grabación detenida")
+
+    def start_stream(self) -> None:
+        from pylibobs import Output, Service
+
+        if self.stream_output is not None:
+            raise RuntimeError("Ya se está transmitiendo.")
+        url = (self.cfg.get("stream_url") or "").strip()
+        key = (self.cfg.get("stream_key") or "").strip()
+        if not url:
+            raise RuntimeError("Falta la dirección del servidor. Se pone en Configuración > Transmisión.")
+        scheme = url.split("://", 1)[0].lower() if "://" in url else ""
+        if scheme in ("srt", "rist"):
+            out_id = "ffmpeg_mpegts_muxer"
+            if out_id not in self.available_outputs:
+                raise RuntimeError("Este motor no trae la salida SRT.")
+        else:
+            out_id = "rtmp_output"
+            if not key:
+                raise RuntimeError("Falta la clave de transmisión. Se pone en Configuración > Transmisión.")
+
+        self._ensure_encoders()
+        service = Service.create("rtmp_custom", "adv_service", {"server": url, "key": key})
+        out = Output.create(out_id, "adv_stream", {})
+        try:
+            out.set_video_encoder(self._venc)
+            out.set_audio_encoder(self._aenc)
+            out.set_service(service)
+            out.set_reconnect_settings(retry_count=20, retry_sec=10)
+            if not out.start():
+                raise RuntimeError(out.last_error or "No se pudo iniciar la transmisión.")
+        except Exception:
+            out.release()
+            service.release()
+            self._release_encoders_if_idle()
+            raise
+        self.stream_output, self.stream_service, self.stream_started = out, service, time.time()
+        log.info("Transmitiendo con %s", out_id)
+
+    def stop_stream(self) -> None:
+        out, self.stream_output = self.stream_output, None
+        service, self.stream_service = self.stream_service, None
+        if out is None:
+            return
+        try:
+            out.stop(wait=True)
+        finally:
+            out.release()
+            if service is not None:
+                service.release()
+            self._release_encoders_if_idle()
+        log.info("Transmisión detenida")
+
+    @property
+    def recording(self) -> bool:
+        return self.rec_output is not None
+
+    @property
+    def streaming(self) -> bool:
+        return self.stream_output is not None
+
+    def stream_stats(self) -> dict:
+        out = self.stream_output
+        if out is None:
+            return {}
+        try:
+            return dict(dropped=int(out.frames_dropped), congestion=float(out.congestion),
+                        reconnecting=bool(out.reconnecting))
+        except Exception:
+            return {}
