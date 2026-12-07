@@ -142,6 +142,14 @@ class InputTile(QFrame):
             self.video.clicked.connect(lambda: self.selected.emit(self.inp))
             self.video.context_requested.connect(lambda pos: self.menu_requested.emit(self.inp, pos))
             lay.addWidget(self.video)
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(4)
+            self.mute = self._toggle("Silenciar", bool(inp.source.muted), self._on_mute)
+            self.listen = self._toggle("🎧 Escuchar", bool(inp.source.monitoring_enabled), self._on_listen)
+            row.addWidget(self.mute)
+            row.addWidget(self.listen)
+            lay.addLayout(row)
         else:
             box = QWidget()
             box.setFixedSize(TILE_VIDEO_W, TILE_VIDEO_H)
@@ -155,21 +163,33 @@ class InputTile(QFrame):
             self.slider.setValue(int(round(inp.source.volume * 100)))
             self.slider.setToolTip("Volumen")
             self.slider.valueChanged.connect(self._on_volume)
-            self.mute = QToolButton()
-            self.mute.setText("Silenciar")
-            self.mute.setCheckable(True)
-            self.mute.setChecked(bool(inp.source.muted))
-            self.mute.setFocusPolicy(Qt.NoFocus)
-            self.mute.toggled.connect(self._on_mute)
+            self.mute = self._toggle("Silenciar", bool(inp.source.muted), self._on_mute)
+            self.listen = self._toggle("🎧 Escuchar", bool(inp.source.monitoring_enabled), self._on_listen)
+            brow = QHBoxLayout()
+            brow.setSpacing(4)
+            brow.addWidget(self.mute)
+            brow.addWidget(self.listen)
             bl.addWidget(self.bar)
             bl.addWidget(self.slider)
-            bl.addWidget(self.mute)
+            bl.addLayout(brow)
             bl.addStretch(1)
             lay.addWidget(box)
 
         self.set_index(index)
 
     # -- audio ----------------------------------------------------------
+    def _toggle(self, text, checked, slot):
+        b = QToolButton()
+        b.setText(text)
+        b.setCheckable(True)
+        b.setChecked(checked)
+        b.setFocusPolicy(Qt.NoFocus)
+        b.toggled.connect(slot)
+        return b
+
+    def _on_listen(self, on: bool) -> None:
+        self.inp.source.monitoring_enabled = bool(on)
+
     def _on_volume(self, value: int) -> None:
         self.inp.source.volume = value / 100.0
 

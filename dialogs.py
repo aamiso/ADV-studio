@@ -8,9 +8,9 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
+                               QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QPlainTextEdit, QPushButton, QSpinBox, QTabWidget, QVBoxLayout,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout,
                                QWidget)
 
 from config import STREAM_PRESETS
@@ -85,6 +85,20 @@ class AddInputDialog(QDialog):
 # ==========================================================================
 # Configurar un input (formulario generado desde las propiedades del motor)
 # ==========================================================================
+def fit_to_screen(dlg) -> None:
+    """Que la ventana nunca quede más grande que la pantalla (ni tapada por la barra de tareas)."""
+    from PySide6.QtGui import QGuiApplication
+
+    scr = (dlg.screen() if hasattr(dlg, "screen") else None) or QGuiApplication.primaryScreen()
+    area = scr.availableGeometry()
+    h = min(dlg.height(), area.height() - 60)
+    dlg.setMaximumHeight(area.height() - 40)
+    dlg.resize(dlg.width(), h)
+    g = dlg.frameGeometry()
+    g.moveCenter(area.center())
+    dlg.move(g.topLeft())
+
+
 def _abgr_to_qcolor(v: int) -> QColor:
     v &= 0xFFFFFFFF
     return QColor(v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF)
@@ -308,7 +322,11 @@ class InputConfigDialog(QDialog):
         lay.addLayout(top)
 
         self.form = PropertiesForm(source)
-        lay.addWidget(self.form)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(self.form)
+        lay.addWidget(scroll, 1)
 
         buttons = QDialogButtonBox()
         self.apply_btn = buttons.addButton("Aplicar", QDialogButtonBox.ApplyRole)
@@ -334,6 +352,10 @@ class InputConfigDialog(QDialog):
             log.exception("Error al aplicar la configuración")
         self.accept()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_to_screen(self)
+
     @property
     def name(self) -> str:
         return self.name_edit.text().strip()
@@ -343,6 +365,10 @@ class InputConfigDialog(QDialog):
 # Configuración general de la app
 # ==========================================================================
 class SettingsDialog(QDialog):
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        fit_to_screen(self)
+
     def __init__(self, cfg: dict, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Configuración")

@@ -141,6 +141,11 @@ class Engine:
             self.available_inputs.add(t.unversioned_id)
         self.available_outputs = set(enum_output_types())
         self.available_transitions = set(enum_transition_types())
+        try:
+            from pylibobs.enumeration import set_audio_monitoring_device
+            set_audio_monitoring_device("Default", "default")
+        except Exception:
+            log.exception("No se pudo activar el monitoreo de audio")
         log.info("Inputs disponibles: %s", sorted(self.available_inputs))
         log.info("Transiciones disponibles: %s", sorted(self.available_transitions))
         log.info("Salidas disponibles: %s", sorted(self.available_outputs))
@@ -217,6 +222,8 @@ class Engine:
         self._uid += 1
         source = Source.create(kind, f"{name} [{self._uid}]", settings or {})
         inp = Input(self._uid, type_key, name, source)
+        if type_key == "camera" and not settings:
+            self._autoselect_device(source, "video_device_id")
 
         try:
             if spec["video"]:
@@ -251,6 +258,29 @@ class Engine:
             elif self.preview is None:
                 self.set_preview(inp)
         return inp
+
+    def _autoselect_device(self, source, prop_name: str) -> None:
+        """Elige el primer dispositivo de la lista (si no, la cámara sale negra)."""
+        from pylibobs import Properties
+
+        try:
+            props = Properties.from_source(source)
+        except Exception:
+            log.exception("No se pudo leer la lista de dispositivos")
+            return
+        try:
+            for p in props:
+                if p.name != prop_name:
+                    continue
+                for it in p.items:
+                    if it.value and not it.disabled:
+                        source.update({prop_name: it.value})
+                        log.info("Dispositivo elegido: %s", it.name)
+                        return
+        except Exception:
+            log.exception("Error eligiendo dispositivo")
+        finally:
+            props.release()
 
     def remove_input(self, inp: Input) -> None:
         if inp is self.program:

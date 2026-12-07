@@ -131,7 +131,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setFixedHeight(176)
+        scroll.setFixedHeight(206)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         bl.addWidget(scroll)
 
@@ -363,6 +363,8 @@ class MainWindow(QMainWindow):
         if inp.is_video:
             self.engine.set_preview(inp)
             self._refresh()
+            if inp is self.engine.program:
+                self.flash(f"«{inp.name}» está en vivo y también en vista previa")
 
     @safe
     def on_number_key(self, n: int) -> None:
