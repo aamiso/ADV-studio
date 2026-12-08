@@ -52,6 +52,7 @@ QFrame#videoFrame {{ background: #111113; border: 2px solid {c['border']}; borde
 QFrame#videoFrame[role="preview"] {{ border-color: {c['accent']}; }}
 QFrame#videoFrame[role="program"] {{ border-color: {c['danger']}; }}
 QFrame#mixer {{ background: transparent; border-left: 1px solid {c['border']}; }}
+QFrame#biblePanel {{ background: transparent; border-top: 1px solid {c['border']}; }}
 QFrame#bottomBar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
 
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QFontComboBox {{

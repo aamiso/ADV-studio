@@ -194,9 +194,22 @@ class MainWindow(QMainWindow):
         return b
 
     def _mixer_panel(self) -> QWidget:
-        panel = QFrame()
-        panel.setObjectName("mixer")
-        panel.setFixedWidth(330)
+        outer = QFrame()
+        outer.setObjectName("mixer")
+        outer.setFixedWidth(330)
+        ov = QVBoxLayout(outer)
+        ov.setContentsMargins(0, 0, 0, 0)
+        ov.setSpacing(0)
+        panel = QWidget()
+        panel.setFixedHeight(268)
+        ov.addWidget(panel)
+        bible = QFrame()
+        bible.setObjectName("biblePanel")
+        bl_ = QVBoxLayout(bible)
+        bl_.setContentsMargins(12, 10, 12, 10)
+        bl_.addWidget(self._label("Biblia", "panelTitle"))
+        bl_.addStretch(1)
+        ov.addWidget(bible, 1)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(8, 12, 12, 10)
         lay.setSpacing(6)
@@ -219,7 +232,7 @@ class MainWindow(QMainWindow):
         self.mixer_hint = self._label("Cada input con sonido aparece aquí. Agrega un micrófono o el audio de la computadora con «Agregar input».", "sub")
         self.mixer_hint.setWordWrap(True)
         lay.addWidget(self.mixer_hint)
-        return panel
+        return outer
 
     def _panel(self, title: QLabel, video: NativeVideo, role: str, player=None) -> QVBoxLayout:
         title.setObjectName("panelTitle")

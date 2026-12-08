@@ -96,7 +96,7 @@ class LevelBar(QWidget):
         self.bg = QColor("#e6e6ea")
         self.vertical = vertical
         if vertical:
-            self.setFixedWidth(12)
+            self.setFixedWidth(10)
         else:
             self.setFixedHeight(10)
 
@@ -288,17 +288,18 @@ class _StripBase(QFrame):
         super().__init__(parent)
         self.setObjectName("tile")
         self.setProperty("state", "")
-        self.setFixedWidth(86)
+        self.setFixedWidth(68)
         self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(6, 6, 6, 6)
-        self.lay.setSpacing(4)
+        self.lay.setContentsMargins(4, 5, 4, 5)
+        self.lay.setSpacing(3)
         self.title = QLabel(title)
         self.title.setMinimumWidth(10)
+        self.title.setStyleSheet("font-size: 11px;")
         self.title.setToolTip(title)
         self.lay.addWidget(self.title)
 
         mid = QHBoxLayout()
-        mid.setSpacing(8)
+        mid.setSpacing(6)
         mid.setAlignment(Qt.AlignHCenter)
         self.slider = QSlider(Qt.Vertical)
         self.slider.setRange(0, 100)
@@ -308,10 +309,12 @@ class _StripBase(QFrame):
         self.bar.bg = QColor(colors["meter_bg"])
         mid.addWidget(self.slider)
         mid.addWidget(self.bar)
+        self.slider.setMinimumHeight(110)
         self.lay.addLayout(mid, 1)
 
         self.vol = QLabel(f"{self.slider.value()} %")
         self.vol.setObjectName("sub")
+        self.vol.setStyleSheet("font-size: 11px;")
         self.vol.setAlignment(Qt.AlignCenter)
         self.lay.addWidget(self.vol)
         self.mute = QToolButton()
@@ -319,7 +322,7 @@ class _StripBase(QFrame):
         self.mute.setCheckable(True)
         self.mute.setChecked(muted)
         self.mute.setFocusPolicy(Qt.NoFocus)
-        self.mute.setStyleSheet("QToolButton { padding: 4px 2px; font-size: 11px; }")
+        self.mute.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
         self.lay.addWidget(self.mute)
 
     def set_name(self, name: str) -> None:
@@ -368,7 +371,7 @@ class MasterStrip(_StripBase):
         self.listen.setCheckable(True)
         self.listen.setFocusPolicy(Qt.NoFocus)
         self.listen.setToolTip("Oír por tus bocinas lo que sale de la app. Usa audífonos si el micrófono está abierto.")
-        self.listen.setStyleSheet("QToolButton { padding: 4px 2px; font-size: 11px; }")
+        self.listen.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
         self.listen.toggled.connect(engine.set_listen)
         self.lay.addWidget(self.listen)
 
