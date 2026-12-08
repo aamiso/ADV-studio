@@ -77,6 +77,8 @@ class Input:
         self.item = None
         self.transform = {"pct": 100, "x": 0, "y": 0}
         self.filter_items = []
+        self.has_audio = False
+        self.vol = 1.0   # volumen del canal (antes del master)
         self.meter = None
         self.channel: int | None = None
         self.level_db = -100.0
@@ -97,6 +99,8 @@ class Input:
 class Engine:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
+        self.master_volume = float(cfg.get("master_volume", 1.0))
+        self.master_listen = False
         self.handles_ptr = None
         self._hitems = []
         self.overlays = [None] * N_OVERLAYS  # cada una: dict(inp, scene, scene_src, item, on)
@@ -277,6 +281,11 @@ class Engine:
         self._uid += 1
         source = Source.create(kind, f"{name} [{self._uid}]", settings or {})
         inp = Input(self._uid, type_key, name, source)
+        try:
+            from pylibobs._ffi import get_lib as _gl
+            inp.has_audio = bool(int(_gl().obs_get_source_output_flags(kind.encode())) & 2)
+        except Exception:
+            inp.has_audio = not spec["video"]
         if type_key == "camera" and not settings:
             self._autoselect_device(source, "video_device_id")
 
@@ -288,14 +297,13 @@ class Engine:
                 self._place(inp.item, inp.transform)
                 # Mantiene la fuente "activa" para que las miniaturas se muevan
                 get_lib().obs_source_inc_showing(inp.scene_src._ptr)
+                if inp.has_audio:
+                    self._attach_meter(inp)
             else:
                 used = {i.channel for i in self.inputs if i.channel}
                 inp.channel = next(c for c in range(1, MAX_AUDIO_INPUTS + 1) if c not in used)
                 get_lib().obs_set_output_source(inp.channel, source._ptr)
-                inp.meter = VolumeMeter.create()
-                inp.meter.attach(source)
-                inp.meter.add_callback(lambda mag, pk, ip, _i=inp: setattr(
-                    _i, "level_db", max(pk[0], pk[1])))
+                self._attach_meter(inp)
         except Exception:
             try:
                 source.release()
@@ -304,6 +312,8 @@ class Engine:
             raise
 
         self.inputs.append(inp)
+        if inp.has_audio:
+            self._apply_volume(inp)
         log.info("Input agregado: %s (%s)", name, kind)
 
         if inp.is_video:
@@ -471,6 +481,66 @@ class Engine:
                                         ov["scene_src"]._ptr if ov["on"] else ffi.NULL)
         return ov["on"]
 
+    def _attach_meter(self, inp: Input) -> None:
+        from pylibobs import VolumeMeter
+
+        inp.meter = VolumeMeter.create()
+        inp.meter.attach(inp.source)
+        inp.meter.add_callback(lambda mag, pk, ip, _i=inp: setattr(_i, "level_db", max(pk[0], pk[1])))
+
+    # ------------------------------------------------------------------
+    # Audio: volumen de cada canal, master y lo que se escucha
+    # ------------------------------------------------------------------
+    def _apply_volume(self, inp: Input) -> None:
+        inp.source.volume = inp.vol * self.master_volume
+
+    def set_input_volume(self, inp: Input, v: float) -> None:
+        inp.vol = float(v)
+        self._apply_volume(inp)
+
+    def set_master_volume(self, v: float) -> None:
+        self.master_volume = float(v)
+        self.cfg["master_volume"] = self.master_volume
+        for inp in self.inputs:
+            if inp.has_audio:
+                self._apply_volume(inp)
+
+    def set_muted(self, inp: Input, on: bool) -> None:
+        inp.source.muted = bool(on)
+        self.sync_monitoring()
+
+    def set_listen(self, on: bool) -> None:
+        self.master_listen = bool(on)
+        self.sync_monitoring()
+
+    def sync_monitoring(self) -> None:
+        """Lo que escuchas es lo que sale: solo canales con sonido que van en la mezcla y no están silenciados."""
+        for inp in self.inputs:
+            if not inp.has_audio:
+                continue
+            goes_out = (not inp.is_video) or inp is self.program
+            want = self.master_listen and goes_out and not inp.source.muted
+            try:
+                if bool(inp.source.monitoring_enabled) != want:
+                    inp.source.monitoring_enabled = want
+            except Exception:
+                log.exception("Monitoreo de %s", inp.name)
+
+    def master_level_db(self) -> float:
+        """Nivel aproximado de la mezcla que sale (el más alto de los canales que van en vivo)."""
+        import math
+
+        best = -100.0
+        for inp in self.inputs:
+            if not inp.has_audio or inp.source.muted:
+                continue
+            if inp.is_video and inp is not self.program:
+                continue
+            best = max(best, inp.level_db)
+        if self.master_volume <= 0:
+            return -100.0
+        return best + 20.0 * math.log10(self.master_volume) if best > -100 else best
+
     def _autoselect_device(self, source, prop_name: str) -> None:
         """Elige el primer dispositivo de la lista (si no, la cámara sale negra)."""
         from pylibobs import Properties
@@ -570,6 +640,7 @@ class Engine:
         """Pone un input en vivo sin transición (solo al agregar el primero)."""
         self.program = inp
         self._active_t.set_source(inp.scene_src)
+        self.sync_monitoring()
 
     def take(self, key: str, duration_ms: int) -> bool:
         """Pasa lo que hay en Vista previa a En vivo con la transición elegida."""
@@ -585,6 +656,7 @@ class Engine:
             return False  # ya había una transición en curso
         self.program, self.preview = self.preview, self.program
         self.set_preview(self.preview)
+        self.sync_monitoring()
         return True
 
     # ------------------------------------------------------------------
@@ -608,7 +680,7 @@ class Engine:
             except Exception:
                 log.exception("No se pudieron guardar los filtros de %s", inp.name)
             out.append(dict(type=inp.type_key, name=inp.name, settings=settings, filters=filters,
-                            volume=float(inp.source.volume), muted=bool(inp.source.muted),
+                            volume=float(inp.vol), muted=bool(inp.source.muted),
                             transform=dict(inp.transform)))
         return out
 
@@ -619,9 +691,9 @@ class Engine:
             try:
                 inp = self.add_input(it["type"], it.get("name"), it.get("settings") or {})
                 if "volume" in it:
-                    inp.source.volume = float(it["volume"])
+                    self.set_input_volume(inp, float(it["volume"]))
                 if it.get("muted"):
-                    inp.source.muted = True
+                    self.set_muted(inp, True)
                 for fd in it.get("filters") or []:
                     try:
                         from pylibobs import Filter

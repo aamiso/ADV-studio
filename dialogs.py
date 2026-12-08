@@ -41,7 +41,7 @@ class AddInputDialog(QDialog):
         for key, spec in INPUT_TYPES.items():
             if spec.get("extra") and not header_done:
                 header_done = True
-                sep = QListWidgetItem("— Más opciones del motor —")
+                sep = QListWidgetItem("Más opciones del motor")
                 sep.setFlags(Qt.NoItemFlags)
                 self.list.addItem(sep)
             ok = engine.is_type_available(key)
@@ -422,15 +422,15 @@ class FiltersDialog(QDialog):
         self.list.currentRowChanged.connect(self._pick)
         left.addWidget(self.list, 1)
         row = QHBoxLayout()
-        add = QPushButton("＋")
+        add = QPushButton("Agregar")
         add.setToolTip("Agregar filtro")
         add.clicked.connect(self._add)
-        rem = QPushButton("－")
+        rem = QPushButton("Quitar")
         rem.setToolTip("Quitar filtro")
         rem.clicked.connect(self._remove)
-        up = QPushButton("▲")
+        up = QPushButton("Subir")
         up.clicked.connect(lambda *_: self._move(-1))
-        down = QPushButton("▼")
+        down = QPushButton("Bajar")
         down.clicked.connect(lambda *_: self._move(1))
         for b in (add, rem, up, down):
             row.addWidget(b)
@@ -483,7 +483,7 @@ class FiltersDialog(QDialog):
         self.form = None
         self.enabled.setEnabled(self.cur is not None)
         if self.cur is None:
-            self.holder.setWidget(QLabel("Agrega un filtro con «＋»."))
+            self.holder.setWidget(QLabel("Agrega un filtro con «Agregar»."))
             return
         self.enabled.blockSignals(True)
         self.enabled.setChecked(self.cur.enabled)

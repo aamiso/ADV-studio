@@ -111,16 +111,16 @@ class LevelBar(QWidget):
         r = QRectF(self.rect())
         p.setPen(Qt.NoPen)
         p.setBrush(self.bg)
-        p.drawRoundedRect(r, 5, 5)
+        p.drawRoundedRect(r, 2, 2)
         frac = min(max((self.db + 60.0) / 60.0, 0.0), 1.0)
         if frac > 0:
             color = QColor("#34c759") if self.db < -12 else QColor("#ffcc00") if self.db < -3 else QColor("#ff3b30")
             p.setBrush(color)
             if self.vertical:
                 hh = r.height() * frac
-                p.drawRoundedRect(QRectF(r.x(), r.bottom() - hh, r.width(), hh), 5, 5)
+                p.drawRoundedRect(QRectF(r.x(), r.bottom() - hh, r.width(), hh), 2, 2)
             else:
-                p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * frac, r.height()), 5, 5)
+                p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * frac, r.height()), 2, 2)
 
 
 class InputTile(QFrame):
@@ -149,7 +149,7 @@ class InputTile(QFrame):
         self.title.setMinimumWidth(10)
         gear = QToolButton()
         gear.setObjectName("gear")
-        gear.setText("⚙")
+        gear.setText("Ajustes")
         gear.setToolTip("Configurar este input")
         gear.setFocusPolicy(Qt.NoFocus)
         gear.clicked.connect(lambda *_: self.configure.emit(self.inp))
@@ -166,59 +166,12 @@ class InputTile(QFrame):
             self.video.clicked.connect(lambda: self.selected.emit(self.inp))
             self.video.context_requested.connect(lambda pos: self.menu_requested.emit(self.inp, pos))
             lay.addWidget(self.video)
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(4)
-            self.mute = self._toggle("Silenciar", bool(inp.source.muted), self._on_mute)
-            self.listen = self._toggle("🎧 Escuchar", bool(inp.source.monitoring_enabled), self._on_listen)
-            row.addWidget(self.mute)
-            row.addWidget(self.listen)
-            lay.addLayout(row)
-        else:
-            box = QWidget()
-            box.setFixedSize(TILE_VIDEO_W, TILE_VIDEO_H)
-            bl = QVBoxLayout(box)
-            bl.setContentsMargins(0, 8, 0, 0)
-            bl.setSpacing(10)
-            self.bar = LevelBar()
-            self.bar.bg = QColor(colors["meter_bg"])
-            self.slider = QSlider(Qt.Horizontal)
-            self.slider.setRange(0, 100)
-            self.slider.setValue(int(round(inp.source.volume * 100)))
-            self.slider.setToolTip("Volumen")
-            self.slider.valueChanged.connect(self._on_volume)
-            self.mute = self._toggle("Silenciar", bool(inp.source.muted), self._on_mute)
-            self.listen = self._toggle("🎧 Escuchar", bool(inp.source.monitoring_enabled), self._on_listen)
-            brow = QHBoxLayout()
-            brow.setSpacing(4)
-            brow.addWidget(self.mute)
-            brow.addWidget(self.listen)
-            bl.addWidget(self.bar)
-            bl.addWidget(self.slider)
-            bl.addLayout(brow)
-            bl.addStretch(1)
-            lay.addWidget(box)
-
+            if inp.has_audio:
+                self.bar = LevelBar()
+                self.bar.bg = QColor(colors["meter_bg"])
+                self.bar.setToolTip("Sonido de este input. El volumen se cambia en el mezclador de audio.")
+                lay.addWidget(self.bar)
         self.set_index(index)
-
-    # -- audio ----------------------------------------------------------
-    def _toggle(self, text, checked, slot):
-        b = QToolButton()
-        b.setText(text)
-        b.setCheckable(True)
-        b.setChecked(checked)
-        b.setFocusPolicy(Qt.NoFocus)
-        b.toggled.connect(slot)
-        return b
-
-    def _on_listen(self, on: bool) -> None:
-        self.inp.source.monitoring_enabled = bool(on)
-
-    def _on_volume(self, value: int) -> None:
-        self.inp.source.volume = value / 100.0
-
-    def _on_mute(self, on: bool) -> None:
-        self.inp.source.muted = bool(on)
 
     def update_level(self) -> None:
         if self.bar is not None:
@@ -270,8 +223,8 @@ class PlayerBar(QWidget):
         self.restart_btn = QPushButton("Reiniciar")
         self.restart_btn.setFocusPolicy(Qt.NoFocus)
         self.restart_btn.clicked.connect(self._restart)
-        self.play_btn = QPushButton("▶")
-        self.play_btn.setFixedWidth(40)
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setFixedWidth(64)
         self.play_btn.setFocusPolicy(Qt.NoFocus)
         self.play_btn.clicked.connect(self._play)
         self.slider = QSlider(Qt.Horizontal)
@@ -319,7 +272,7 @@ class PlayerBar(QWidget):
             return
         src = self.inp.source
         dur, cur = src.media_duration, src.media_time
-        self.play_btn.setText("⏸" if src.media_state == 1 else "▶")
+        self.play_btn.setText("Pausa" if src.media_state == 1 else "Play")
         if dur > 0:
             if not self._drag:
                 self.slider.setValue(int(1000 * min(cur, dur) / dur))
@@ -328,95 +281,70 @@ class PlayerBar(QWidget):
             self.label.setText("sin archivo")
 
 
-class AudioStrip(QFrame):
-    """Canal del mezclador de audio (vertical, como en OBS)."""
+class _StripBase(QFrame):
+    """Canal vertical del mezclador: volumen, medidor, silenciar."""
 
-    selected = Signal(object)
-    configure = Signal(object)
-    menu_requested = Signal(object, QPoint)
-
-    def __init__(self, inp, colors: dict, parent=None) -> None:
+    def __init__(self, title: str, volume: float, muted: bool, colors: dict, parent=None) -> None:
         super().__init__(parent)
-        self.inp = inp
-        self.video = None
         self.setObjectName("tile")
         self.setProperty("state", "")
-        self.setFixedWidth(92)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 4, 6, 6)
-        lay.setSpacing(4)
-
-        head = QHBoxLayout()
-        head.setContentsMargins(0, 0, 0, 0)
-        self.title = QLabel(inp.name)
+        self.setFixedWidth(86)
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(6, 6, 6, 6)
+        self.lay.setSpacing(4)
+        self.title = QLabel(title)
         self.title.setMinimumWidth(10)
-        gear = QToolButton()
-        gear.setObjectName("gear")
-        gear.setText("⚙")
-        gear.setToolTip("Configurar este input")
-        gear.setFocusPolicy(Qt.NoFocus)
-        gear.clicked.connect(lambda *_: self.configure.emit(self.inp))
-        head.addWidget(self.title, 1)
-        head.addWidget(gear)
-        lay.addLayout(head)
+        self.title.setToolTip(title)
+        self.lay.addWidget(self.title)
 
         mid = QHBoxLayout()
         mid.setSpacing(8)
         mid.setAlignment(Qt.AlignHCenter)
         self.slider = QSlider(Qt.Vertical)
         self.slider.setRange(0, 100)
-        self.slider.setValue(int(round(inp.source.volume * 100)))
+        self.slider.setValue(int(round(volume * 100)))
         self.slider.setToolTip("Volumen")
-        self.slider.valueChanged.connect(self._on_volume)
         self.bar = LevelBar(vertical=True)
         self.bar.bg = QColor(colors["meter_bg"])
         mid.addWidget(self.slider)
         mid.addWidget(self.bar)
-        lay.addLayout(mid, 1)
+        self.lay.addLayout(mid, 1)
 
-        self.vol = QLabel()
+        self.vol = QLabel(f"{self.slider.value()} %")
         self.vol.setObjectName("sub")
         self.vol.setAlignment(Qt.AlignCenter)
-        lay.addWidget(self.vol)
-        self._on_volume(self.slider.value())
-
-        self.mute = self._toggle("Silenciar", bool(inp.source.muted), self._on_mute)
-        self.listen = self._toggle("🎧 Escuchar", bool(inp.source.monitoring_enabled), self._on_listen)
-        lay.addWidget(self.mute)
-        lay.addWidget(self.listen)
-
-    def _toggle(self, text, checked, slot):
-        b = QToolButton()
-        b.setText(text)
-        b.setCheckable(True)
-        b.setChecked(checked)
-        b.setFocusPolicy(Qt.NoFocus)
-        b.setStyleSheet("QToolButton { padding: 4px 2px; font-size: 11px; }")
-        b.toggled.connect(slot)
-        return b
-
-    def _on_volume(self, value: int) -> None:
-        self.inp.source.volume = value / 100.0
-        self.vol.setText(f"{value} %")
-
-    def _on_mute(self, on: bool) -> None:
-        self.inp.source.muted = bool(on)
-
-    def _on_listen(self, on: bool) -> None:
-        self.inp.source.monitoring_enabled = bool(on)
-
-    def update_level(self) -> None:
-        self.bar.set_db(self.inp.level_db)
-
-    def set_index(self, index: int) -> None:
-        pass
+        self.lay.addWidget(self.vol)
+        self.mute = QToolButton()
+        self.mute.setText("Silenciar")
+        self.mute.setCheckable(True)
+        self.mute.setChecked(muted)
+        self.mute.setFocusPolicy(Qt.NoFocus)
+        self.mute.setStyleSheet("QToolButton { padding: 4px 2px; font-size: 11px; }")
+        self.lay.addWidget(self.mute)
 
     def set_name(self, name: str) -> None:
         self.title.setText(name)
         self.title.setToolTip(name)
 
-    def set_state(self, state: str) -> None:
-        pass
+
+class AudioStrip(_StripBase):
+    """Un canal por cada input que tenga sonido (micrófono, audio de la PC, videos...)."""
+
+    configure = Signal(object)
+    menu_requested = Signal(object, QPoint)
+
+    def __init__(self, inp, engine, colors: dict, parent=None) -> None:
+        super().__init__(inp.name, inp.vol, bool(inp.source.muted), colors, parent)
+        self.inp, self.engine = inp, engine
+        self.slider.valueChanged.connect(self._on_volume)
+        self.mute.toggled.connect(lambda on: engine.set_muted(inp, on))
+
+    def _on_volume(self, value: int) -> None:
+        self.engine.set_input_volume(self.inp, value / 100.0)
+        self.vol.setText(f"{value} %")
+
+    def update_level(self) -> None:
+        self.bar.set_db(self.inp.level_db)
 
     def shutdown(self) -> None:
         pass
@@ -424,3 +352,29 @@ class AudioStrip(QFrame):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.RightButton:
             self.menu_requested.emit(self.inp, event.globalPosition().toPoint())
+
+
+class MasterStrip(_StripBase):
+    """Volumen master: lo que sale de la app. Lo que escuchas con «Escuchar» es esto."""
+
+    def __init__(self, engine, colors: dict, parent=None) -> None:
+        super().__init__("Master", engine.master_volume, False, colors, parent)
+        self.engine = engine
+        self.mute.setVisible(False)
+        self.slider.setRange(0, 100)
+        self.slider.valueChanged.connect(self._on_volume)
+        self.listen = QToolButton()
+        self.listen.setText("Escuchar")
+        self.listen.setCheckable(True)
+        self.listen.setFocusPolicy(Qt.NoFocus)
+        self.listen.setToolTip("Oír por tus bocinas lo que sale de la app. Usa audífonos si el micrófono está abierto.")
+        self.listen.setStyleSheet("QToolButton { padding: 4px 2px; font-size: 11px; }")
+        self.listen.toggled.connect(engine.set_listen)
+        self.lay.addWidget(self.listen)
+
+    def _on_volume(self, value: int) -> None:
+        self.engine.set_master_volume(value / 100.0)
+        self.vol.setText(f"{value} %")
+
+    def update_level(self) -> None:
+        self.bar.set_db(self.engine.master_level_db())

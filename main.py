@@ -49,7 +49,7 @@ import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Engine  # noqa: E402
 from editor import PreviewEditor
-from widgets import AudioStrip, InputTile, NativeVideo, PlayerBar  # noqa: E402
+from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
 
 def safe(fn):
@@ -61,7 +61,7 @@ def safe(fn):
             return fn(self, *args, **kwargs)
         except Exception as exc:  # noqa: BLE001
             log.exception("Error en %s", fn.__name__)
-            self.flash(f"Error: {exc}", error=True)
+            self.flash(str(exc), error=True)
 
     return wrapper
 
@@ -74,6 +74,7 @@ class MainWindow(QMainWindow):
         self.colors = colors
         self.engine = Engine(cfg)
         self.tiles: dict[int, InputTile] = {}
+        self.strips: dict[int, AudioStrip] = {}
         self.effect_key = cfg.get("transition", "fade")
         self._engine_ok = False
 
@@ -150,8 +151,8 @@ class MainWindow(QMainWindow):
         h = QHBoxLayout(bar)
         h.setContentsMargins(14, 8, 14, 8)
         h.setSpacing(8)
-        self.add_btn = self._button("＋  Agregar input", self.on_add_input)
-        self.rec_btn = self._button("●  Grabar", self.on_toggle_record, object_name="live")
+        self.add_btn = self._button("Agregar input", self.on_add_input)
+        self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
         self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
         self.status = QLabel("Iniciando el motor…")
         self.status.setObjectName("sub")
@@ -159,7 +160,7 @@ class MainWindow(QMainWindow):
         self.info.setObjectName("sub")
         settings_btn = QToolButton()
         settings_btn.setObjectName("gear")
-        settings_btn.setText("⚙  Configuración")
+        settings_btn.setText("Configuración")
         settings_btn.setStyleSheet("QToolButton { font-size: 13px; }")
         settings_btn.setFocusPolicy(Qt.NoFocus)
         settings_btn.clicked.connect(self.on_settings)
@@ -195,7 +196,7 @@ class MainWindow(QMainWindow):
     def _mixer_panel(self) -> QWidget:
         panel = QFrame()
         panel.setObjectName("mixer")
-        panel.setFixedWidth(250)
+        panel.setFixedWidth(330)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(8, 12, 12, 10)
         lay.setSpacing(6)
@@ -210,8 +211,12 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lay.addWidget(scroll, 1)
-        self.mixer_hint = self._label("Agrega un micrófono o el audio de la computadora con «＋ Agregar input».", "sub")
+        self.master = None  # se crea cuando arranca el motor
+        self.mixer_split = QHBoxLayout()
+        self.mixer_split.setSpacing(8)
+        self.mixer_split.addWidget(scroll, 1)
+        lay.addLayout(self.mixer_split, 1)
+        self.mixer_hint = self._label("Cada input con sonido aparece aquí. Agrega un micrófono o el audio de la computadora con «Agregar input».", "sub")
         self.mixer_hint.setWordWrap(True)
         lay.addWidget(self.mixer_hint)
         return panel
@@ -333,6 +338,8 @@ class MainWindow(QMainWindow):
         self.program_video.create_display()
         self.preview_video.create_display()
 
+        self.master = MasterStrip(e, self.colors)
+        self.mixer_split.addWidget(self.master)
         self._fill_effect_menu()
 
         problems = e.import_inputs(self.saved_inputs)
@@ -348,6 +355,7 @@ class MainWindow(QMainWindow):
         if problems:
             QMessageBox.warning(self, "Algunos inputs no se pudieron restaurar", "\n".join(problems))
 
+        self.engine.sync_monitoring()
         self.info.setText(f"{e.W}×{e.H} · {e.fps} fps")
         self.flash("Listo")
         self.timer.start(100)
@@ -384,17 +392,20 @@ class MainWindow(QMainWindow):
         if inp.is_video:
             tile = InputTile(inp, sum(1 for i in self.engine.inputs if i.is_video and i.uid in self.tiles) + 1,
                              self.engine, self.colors)
-        else:
-            tile = AudioStrip(inp, self.colors)
-        tile.selected.connect(self.on_select_input)
-        tile.configure.connect(self.configure_input)
-        tile.menu_requested.connect(self.on_tile_menu)
-        self.tiles[inp.uid] = tile
-        row = self.tiles_row if inp.is_video else self.mixer_row
-        row.insertWidget(row.count() - 1, tile)
-        self.mixer_hint.setVisible(not any(not i.is_video for i in self.engine.inputs if i.uid in self.tiles))
-        if tile.video is not None:
-            tile.video.create_display()
+            tile.selected.connect(self.on_select_input)
+            tile.configure.connect(self.configure_input)
+            tile.menu_requested.connect(self.on_tile_menu)
+            self.tiles[inp.uid] = tile
+            self.tiles_row.insertWidget(self.tiles_row.count() - 1, tile)
+            if tile.video is not None:
+                tile.video.create_display()
+        if inp.has_audio:
+            strip = AudioStrip(inp, self.engine, self.colors)
+            strip.configure.connect(self.configure_input)
+            strip.menu_requested.connect(self.on_tile_menu)
+            self.strips[inp.uid] = strip
+            self.mixer_row.insertWidget(self.mixer_row.count() - 1, strip)
+        self.mixer_hint.setVisible(not self.strips)
 
     def _renumber(self) -> None:
         videos = [i for i in self.engine.inputs if i.is_video]
@@ -404,8 +415,9 @@ class MainWindow(QMainWindow):
     def _refresh(self) -> None:
         e = self.engine
         for inp in e.inputs:
-            state = "program" if inp is e.program else "preview" if inp is e.preview else ""
-            self.tiles[inp.uid].set_state(state)
+            if inp.uid in self.tiles:
+                state = "program" if inp is e.program else "preview" if inp is e.preview else ""
+                self.tiles[inp.uid].set_state(state)
         if hasattr(self, "editor"):
             self.editor.refresh()
         self.preview_player.set_input(e.preview)
@@ -432,7 +444,10 @@ class MainWindow(QMainWindow):
         if dlg.exec() == QDialog.Accepted:
             if dlg.name and dlg.name != inp.name:
                 self.engine.rename_input(inp, dlg.name)
-                self.tiles[inp.uid].set_name(inp.name)
+                if inp.uid in self.tiles:
+                    self.tiles[inp.uid].set_name(inp.name)
+                if inp.uid in self.strips:
+                    self.strips[inp.uid].set_name(inp.name)
                 self._refresh()
         self.save()
 
@@ -515,14 +530,19 @@ class MainWindow(QMainWindow):
             return
         if QMessageBox.question(self, "Quitar input", f"¿Quitar «{inp.name}»?") != QMessageBox.Yes:
             return
-        tile = self.tiles.pop(inp.uid)
-        tile.shutdown()  # primero se suelta la pantalla, después el input
+        tile = self.tiles.pop(inp.uid, None)
+        strip = self.strips.pop(inp.uid, None)
+        if tile is not None:
+            tile.shutdown()  # primero se suelta la pantalla, después el input
         self.engine.remove_input(inp)
-        parent = tile.parentWidget()
-        if parent is not None and parent.layout() is not None:
-            parent.layout().removeWidget(tile)
-        tile.deleteLater()
-        self.mixer_hint.setVisible(not any(not i.is_video for i in self.engine.inputs))
+        for w in (tile, strip):
+            if w is None:
+                continue
+            parent = w.parentWidget()
+            if parent is not None and parent.layout() is not None:
+                parent.layout().removeWidget(w)
+            w.deleteLater()
+        self.mixer_hint.setVisible(not self.strips)
         self._refresh_overlays()
         self._renumber()
         self._refresh()
@@ -580,8 +600,8 @@ class MainWindow(QMainWindow):
 
     def _update_buttons(self) -> None:
         for btn, on, off, on_text in (
-            (self.rec_btn, self.engine.recording, "●  Grabar", "■  Detener grabación"),
-            (self.stream_btn, self.engine.streaming, "Transmitir", "■  Detener transmisión"),
+            (self.rec_btn, self.engine.recording, "Grabar", "Detener grabación"),
+            (self.stream_btn, self.engine.streaming, "Transmitir", "Detener transmisión"),
         ):
             btn.setText(on_text if on else off)
             btn.setProperty("on", "true" if on else "false")
@@ -613,26 +633,30 @@ class MainWindow(QMainWindow):
 
     def flash(self, text: str, error: bool = False) -> None:
         self._base_status = text
-        self.status.setText(("⚠  " if error else "") + text)
+        self.status.setText(("Error: " if error else "") + text)
 
     def _tick(self) -> None:
         for tile in self.tiles.values():
             tile.update_level()
+        for strip in self.strips.values():
+            strip.update_level()
+        if self.master is not None:
+            self.master.update_level()
         self.preview_player.refresh()
         self.program_player.refresh()
         e = self.engine
         parts = []
         if e.recording:
-            parts.append(f"● Grabando {self._fmt(time.time() - e.rec_started)}")
+            parts.append(f"Grabando {self._fmt(time.time() - e.rec_started)}")
         if e.streaming:
             st = e.stream_stats()
             extra = " · reconectando…" if st.get("reconnecting") else ""
             dropped = st.get("dropped", 0)
-            parts.append(f"● EN VIVO {self._fmt(time.time() - e.stream_started)}"
+            parts.append(f"EN VIVO {self._fmt(time.time() - e.stream_started)}"
                          + (f" · {dropped} cuadros perdidos" if dropped else "") + extra)
         if parts:
             self.status.setText("   ".join(parts))
-        elif self.status.text().startswith("●"):
+        elif self.status.text().startswith(("Grabando", "EN VIVO")):
             self.status.setText(getattr(self, "_base_status", "Listo"))
 
     @staticmethod
