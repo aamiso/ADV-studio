@@ -19,6 +19,10 @@ class NativeVideo(QWidget):
 
     clicked = Signal()
     context_requested = Signal(QPoint)
+    pressed = Signal(float, float)
+    moved = Signal(float, float, bool)
+    released = Signal()
+    resized = Signal()
 
     def __init__(self, draw_fn=None, parent=None) -> None:
         super().__init__(parent)
@@ -27,6 +31,7 @@ class NativeVideo(QWidget):
             self.setAttribute(attr, True)
         self._draw_fn = draw_fn
         self.display = None
+        self.setMouseTracking(True)
 
     def paintEngine(self):  # libobs dibuja, Qt no
         return None
@@ -63,9 +68,20 @@ class NativeVideo(QWidget):
                 self.display.resize(w, h)
             except Exception:
                 log.exception("Error al cambiar tamaño de la pantalla")
+        self.resized.emit()
+
+    def mouseMoveEvent(self, event) -> None:
+        p = event.position()
+        self.moved.emit(p.x(), p.y(), bool(event.buttons() & Qt.LeftButton))
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self.released.emit()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
+            p = event.position()
+            self.pressed.emit(p.x(), p.y())
             self.clicked.emit()
         elif event.button() == Qt.RightButton:
             self.context_requested.emit(event.globalPosition().toPoint())

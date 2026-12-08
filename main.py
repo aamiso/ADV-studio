@@ -46,8 +46,9 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
 
 import config  # noqa: E402
 import theme  # noqa: E402
-from dialogs import AddInputDialog, InputConfigDialog, SettingsDialog  # noqa: E402
+from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Engine  # noqa: E402
+from editor import PreviewEditor
 from widgets import AudioStrip, InputTile, NativeVideo, PlayerBar  # noqa: E402
 
 
@@ -324,8 +325,11 @@ class MainWindow(QMainWindow):
             ptr = e.preview_ptr
             if ptr:
                 render_source_letterboxed(ptr, e.W, e.H, cx, cy)
+                if e.handles_ptr:
+                    render_source_letterboxed(e.handles_ptr, e.W, e.H, cx, cy)
 
         self.preview_video.set_draw_fn(draw_preview)
+        self.editor = PreviewEditor(e, self.preview_video)
         self.program_video.create_display()
         self.preview_video.create_display()
 
@@ -402,6 +406,8 @@ class MainWindow(QMainWindow):
         for inp in e.inputs:
             state = "program" if inp is e.program else "preview" if inp is e.preview else ""
             self.tiles[inp.uid].set_state(state)
+        if hasattr(self, "editor"):
+            self.editor.refresh()
         self.preview_player.set_input(e.preview)
         self.program_player.set_input(e.program)
         self.preview_title.setText("Vista previa" + (f" · {e.preview.name}" if e.preview else ""))
@@ -431,6 +437,11 @@ class MainWindow(QMainWindow):
         self.save()
 
     @safe
+    def open_filters(self, inp) -> None:
+        FiltersDialog(inp.source, inp.name, self).exec()
+        self.save()
+
+    @safe
     def on_select_input(self, inp) -> None:
         if inp.is_video:
             self.engine.set_preview(inp)
@@ -453,6 +464,7 @@ class MainWindow(QMainWindow):
             for n in range(N_OVERLAYS):
                 sub.addAction(f"Capa {n + 1}", lambda n=n: self.assign_overlay(n, inp))
         menu.addAction("Configurar…", lambda: self.configure_input(inp))
+        menu.addAction("Filtros y efectos…", lambda: self.open_filters(inp))
         menu.addSeparator()
         menu.addAction("Quitar input", lambda: self.remove_input(inp))
         menu.exec(pos)

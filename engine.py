@@ -76,6 +76,7 @@ class Input:
         self.scene_src = None
         self.item = None
         self.transform = {"pct": 100, "x": 0, "y": 0}
+        self.filter_items = []
         self.meter = None
         self.channel: int | None = None
         self.level_db = -100.0
@@ -96,6 +97,8 @@ class Input:
 class Engine:
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
+        self.handles_ptr = None
+        self._hitems = []
         self.overlays = [None] * N_OVERLAYS  # cada una: dict(inp, scene, scene_src, item, on)
         self.obs = None
         self.W, self.H = parse_resolution(cfg.get("resolution", "1280x720"))
@@ -155,7 +158,41 @@ class Engine:
         log.info("Salidas disponibles: %s", sorted(self.available_outputs))
         log.info("Encoders disponibles: %s", enum_encoder_types())
 
+        self._register_extra_types()
+        self._make_handles()
         self._use_transition("fade" if self._transition_ok("fade") else "cut")
+
+    def _register_extra_types(self) -> None:
+        """Agrega TODO lo que el motor ofrece: más tipos de input y más transiciones."""
+        from pylibobs._ffi import get_lib
+        from pylibobs.enumeration import enum_input_types2, get_source_display_name
+
+        lib = get_lib()
+        known = {k for spec in INPUT_TYPES.values() for k in spec["kinds"]}
+        skip = {"scene", "group"}
+        extra = []
+        for it in enum_input_types2():
+            if it.id in known or it.unversioned_id in known or it.unversioned_id in skip or it.id in skip:
+                continue
+            try:
+                flags = int(lib.obs_get_source_output_flags(it.id.encode()))
+            except Exception:
+                continue
+            if not flags & 3 or flags & (0x100 | 0x400):
+                continue
+            label = get_source_display_name(it.id) or it.id
+            extra.append((label.lower(), f"raw:{it.id}", dict(label=label, kinds=[it.id],
+                                                              video=bool(flags & 1), base=label, extra=True)))
+        for _, key, spec in sorted(extra):
+            INPUT_TYPES[key] = spec
+        known_t = {tid for _, _, tid in TRANSITIONS}
+        for tid in sorted(self.available_transitions):
+            if tid in known_t or tid == "obs_stinger_transition":
+                continue
+            name = get_source_display_name(tid) or tid
+            TRANSITIONS.append((tid, name, tid))
+            TRANSITION_BY_KEY[tid] = (name, tid)
+        log.info("Tipos de input extra: %d", len(extra))
 
     def shutdown(self) -> None:
         for fn in (self.stop_recording, self.stop_stream):
@@ -167,6 +204,15 @@ class Engine:
             from pylibobs._ffi import ffi, get_lib
 
             get_lib().obs_set_output_source(0, ffi.NULL)
+        except Exception:
+            pass
+        try:
+            self.handles_ptr = None
+            for src, it in self._hitems:
+                it.remove()
+                src.release()
+            self._hitems = []
+            self._hscene.release()
         except Exception:
             pass
         for n in range(N_OVERLAYS):
@@ -270,24 +316,112 @@ class Engine:
     # ------------------------------------------------------------------
     # Tamaño y posición, y capas (overlays)
     # ------------------------------------------------------------------
+    def _src_size(self, inp) -> tuple[int, int]:
+        try:
+            return int(inp.source.width), int(inp.source.height)
+        except Exception:
+            return 0, 0
+
     def _place(self, item, tr: dict) -> None:
-        """100 % = la imagen/video llena la pantalla (sin deformarse). x, y = desplazamiento en píxeles."""
+        """Pone el input en la escena.
+        modo "fit": 100 % llena la pantalla sin deformarse (x, y = desplazamiento).
+        modo "free": tamaño y posición libres (x, y = centro; sx, sy = escala)."""
         from pylibobs import BoundsType
 
-        pct = max(1.0, float(tr.get("pct", 100)))
         item.alignment = 0
-        item.bounds_type = int(BoundsType.SCALE_INNER)
         item.bounds_alignment = 0
+        if tr.get("mode") == "free":
+            item.bounds_type = int(BoundsType.NONE)
+            item.scale = (float(tr["sx"]), float(tr["sy"]))
+            item.pos = (float(tr["x"]), float(tr["y"]))
+            return
+        pct = max(1.0, float(tr.get("pct", 100)))
+        item.bounds_type = int(BoundsType.SCALE_INNER)
         item.bounds = (self.W * pct / 100.0, self.H * pct / 100.0)
         item.pos = (self.W / 2.0 + float(tr.get("x", 0)), self.H / 2.0 + float(tr.get("y", 0)))
 
-    def set_transform(self, inp: Input, pct: float, x: float, y: float) -> None:
-        inp.transform = {"pct": pct, "x": x, "y": y}
+    def content_rect(self, inp):
+        """(cx, cy, w, h) de lo que se ve del input, en píxeles del lienzo. None si aún no tiene tamaño."""
+        sw, sh = self._src_size(inp)
+        if sw <= 0 or sh <= 0:
+            return None
+        tr = inp.transform
+        if tr.get("mode") == "free":
+            return float(tr["x"]), float(tr["y"]), sw * float(tr["sx"]), sh * float(tr["sy"])
+        pct = max(1.0, float(tr.get("pct", 100)))
+        k = min(self.W * pct / 100.0 / sw, self.H * pct / 100.0 / sh)
+        return (self.W / 2.0 + float(tr.get("x", 0)), self.H / 2.0 + float(tr.get("y", 0)), sw * k, sh * k)
+
+    def _apply_transform(self, inp) -> None:
         if inp.item is not None:
             self._place(inp.item, inp.transform)
         for ov in self.overlays:
             if ov and ov["inp"] is inp:
                 self._place(ov["item"], inp.transform)
+
+    def set_free(self, inp, cx: float, cy: float, w: float, h: float) -> None:
+        sw, sh = self._src_size(inp)
+        if sw <= 0 or sh <= 0:
+            return
+        inp.transform = {"mode": "free", "x": cx, "y": cy, "sx": max(w, 4.0) / sw, "sy": max(h, 4.0) / sh}
+        self._apply_transform(inp)
+
+    def reset_transform(self, inp, original_size: bool = False) -> None:
+        if original_size:
+            sw, sh = self._src_size(inp)
+            if sw > 0 and sh > 0:
+                self.set_free(inp, self.W / 2.0, self.H / 2.0, sw, sh)
+                return
+        inp.transform = {"pct": 100, "x": 0, "y": 0}
+        self._apply_transform(inp)
+
+    def set_transform(self, inp: Input, pct: float, x: float, y: float) -> None:
+        inp.transform = {"pct": pct, "x": x, "y": y}
+        self._apply_transform(inp)
+
+    # ---- marco de edición (bordes y puntos para arrastrar en la Vista previa)
+    def _make_handles(self) -> None:
+        from pylibobs import Scene, Source
+
+        kind = next((k for k in ("color_source_v3", "color_source_v2", "color_source")
+                     if k in self.available_inputs), None)
+        self.handles_ptr = None
+        if kind is None:
+            return
+        self._hscene = Scene.create_private("marco de edicion")
+        self._hitems = []
+        # 4 líneas + 8 puntos con borde (2 cuadros cada uno)
+        for i in range(4 + 16):
+            rim = i >= 4 and (i - 4) % 2 == 0
+            color = 0xFFFF840A if (i < 4 or rim) else 0xFFFFFFFF   # azul (ABGR) / blanco
+            src = Source.create(kind, f"marco {i}", {"color": color, "width": 1, "height": 1})
+            item = self._hscene.add(src)
+            item.visible = False
+            self._hitems.append((src, item))
+        self._hsrc = self._hscene.as_source()
+        self.handles_ptr = self._hsrc._ptr
+
+    def update_handles(self, rect, px: float) -> None:
+        """rect = (cx, cy, w, h) en píxeles del lienzo (o None para ocultar). px = píxeles del lienzo por píxel de pantalla."""
+        if not getattr(self, "_hitems", None):
+            return
+        if rect is None:
+            for _, it in self._hitems:
+                it.visible = False
+            return
+        cx, cy, w, h = rect
+        l, t_, r, b = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+        th = 2.0 * px
+        lines = [(l, t_, w, th), (l, b - th, w, th), (l, t_, th, h), (r - th, t_, th, h)]
+        for (src, it), (x, y, ww, hh) in zip(self._hitems[:4], lines):
+            it.pos, it.scale, it.visible = (x, y), (ww, hh), True
+        pts = [(l, t_), (cx, t_), (r, t_), (r, cy), (r, b), (cx, b), (l, b), (l, cy)]
+        big, small = 13.0 * px, 9.0 * px
+        for k, (x, y) in enumerate(pts):
+            rim = self._hitems[4 + 2 * k][1]
+            fill = self._hitems[5 + 2 * k][1]
+            rim.pos, rim.scale, rim.visible = (x - big / 2, y - big / 2), (big, big), True
+            fill.pos, fill.scale, fill.visible = (x - small / 2, y - small / 2), (small, small), True
 
     def _channel(self, n: int) -> int:
         return OVERLAY_CHANNEL0 + n
@@ -463,7 +597,17 @@ class Engine:
                 settings = json.loads(inp.source.get_settings().to_json())
             except Exception:
                 settings = {}
-            out.append(dict(type=inp.type_key, name=inp.name, settings=settings,
+            filters = []
+            try:
+                for f in inp.source.filters():
+                    try:
+                        filters.append(dict(kind=f.id, name=f.name, enabled=bool(f.enabled),
+                                            settings=json.loads(f.get_settings().to_json())))
+                    finally:
+                        f.release()
+            except Exception:
+                log.exception("No se pudieron guardar los filtros de %s", inp.name)
+            out.append(dict(type=inp.type_key, name=inp.name, settings=settings, filters=filters,
                             volume=float(inp.source.volume), muted=bool(inp.source.muted),
                             transform=dict(inp.transform)))
         return out
@@ -478,9 +622,19 @@ class Engine:
                     inp.source.volume = float(it["volume"])
                 if it.get("muted"):
                     inp.source.muted = True
+                for fd in it.get("filters") or []:
+                    try:
+                        from pylibobs import Filter
+
+                        flt = Filter.create(fd["kind"], fd.get("name") or fd["kind"], fd.get("settings") or {})
+                        inp.source.add_filter(flt)
+                        flt.enabled = bool(fd.get("enabled", True))
+                        flt.release()
+                    except Exception:
+                        log.exception("No se pudo restaurar un filtro de %s", inp.name)
                 if it.get("transform"):
-                    tr = it["transform"]
-                    self.set_transform(inp, tr.get("pct", 100), tr.get("x", 0), tr.get("y", 0))
+                    inp.transform = dict(it["transform"])
+                    self._apply_transform(inp)
             except Exception as exc:
                 log.exception("No se pudo restaurar %s", it.get("name"))
                 problems.append(f"{it.get('name', '?')}: {exc}")

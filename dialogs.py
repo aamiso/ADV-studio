@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout,
                                QWidget)
 
@@ -26,7 +26,8 @@ class AddInputDialog(QDialog):
     def __init__(self, engine, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Agregar input")
-        self.setMinimumWidth(380)
+        self.setMinimumWidth(420)
+        self.setMinimumHeight(420)
         self.engine = engine
         self.type_key: str | None = None
         self._name_touched = False
@@ -36,7 +37,13 @@ class AddInputDialog(QDialog):
         lay.addWidget(QLabel("¿Qué quieres agregar?"))
 
         self.list = QListWidget()
+        header_done = False
         for key, spec in INPUT_TYPES.items():
+            if spec.get("extra") and not header_done:
+                header_done = True
+                sep = QListWidgetItem("— Más opciones del motor —")
+                sep.setFlags(Qt.NoItemFlags)
+                self.list.addItem(sep)
             ok = engine.is_type_available(key)
             item = QListWidgetItem(spec["label"] + ("" if ok else "  (no disponible)"))
             item.setData(Qt.UserRole, key)
@@ -68,6 +75,8 @@ class AddInputDialog(QDialog):
         if item is None:
             return
         key = item.data(Qt.UserRole)
+        if key is None:
+            return
         self.type_key = key
         if not self._name_touched:
             self.name_edit.setText(self.engine.unique_name(INPUT_TYPES[key]["base"]))
@@ -322,28 +331,21 @@ class InputConfigDialog(QDialog):
         top.addRow("Nombre", self.name_edit)
         lay.addLayout(top)
 
-        self.pct = self.dx = self.dy = None
         if inp is not None and engine is not None and inp.is_video:
-            tr = inp.transform
-            box = QFormLayout()
-            self.pct = QSpinBox()
-            self.pct.setRange(1, 400)
-            self.pct.setSuffix(" %")
-            self.pct.setValue(int(tr.get("pct", 100)))
-            self.pct.setToolTip("100 % = llena la pantalla sin deformarse. Menos = más pequeño.")
-            self.dx = QSpinBox()
-            self.dx.setRange(-4000, 4000)
-            self.dx.setSuffix(" px")
-            self.dx.setValue(int(tr.get("x", 0)))
-            self.dy = QSpinBox()
-            self.dy.setRange(-4000, 4000)
-            self.dy.setSuffix(" px")
-            self.dy.setValue(int(tr.get("y", 0)))
-            box.addRow("Tamaño en pantalla", self.pct)
-            box.addRow("Mover a la derecha (+) / izquierda (−)", self.dx)
-            box.addRow("Mover hacia abajo (+) / arriba (−)", self.dy)
-            lay.addWidget(QLabel("Tamaño y posición cuando sale en escena"))
-            lay.addLayout(box)
+            lay.addWidget(QLabel("Tamaño y posición: arrastra el input en la Vista previa "
+                                 "(mueve con el centro, cambia el tamaño con los puntos)."))
+            brow = QHBoxLayout()
+            b1 = QPushButton("Ajustar a pantalla")
+            b1.clicked.connect(lambda *_: engine.reset_transform(inp))
+            b2 = QPushButton("Tamaño original")
+            b2.clicked.connect(lambda *_: engine.reset_transform(inp, original_size=True))
+            brow.addWidget(b1)
+            brow.addWidget(b2)
+            brow.addStretch(1)
+            lay.addLayout(brow)
+        fbtn = QPushButton("Filtros y efectos…")
+        fbtn.clicked.connect(lambda *_: FiltersDialog(source, name, self).exec())
+        lay.addWidget(fbtn, 0, Qt.AlignLeft)
 
         self.form = PropertiesForm(source)
         scroll = QScrollArea()
@@ -362,13 +364,8 @@ class InputConfigDialog(QDialog):
         cancel.clicked.connect(self.reject)
         lay.addWidget(buttons)
 
-    def _apply_transform(self) -> None:
-        if self.pct is not None:
-            self.engine.set_transform(self.inp, self.pct.value(), self.dx.value(), self.dy.value())
-
     def _apply(self, *_) -> None:
         try:
-            self._apply_transform()
             self.form.apply()
             self.form.rebuild()  # algunas opciones dependen de otras (p. ej. resoluciones)
         except Exception:
@@ -376,7 +373,6 @@ class InputConfigDialog(QDialog):
 
     def _accept(self, *_) -> None:
         try:
-            self._apply_transform()
             self.form.apply()
         except Exception:
             log.exception("Error al aplicar la configuración")
@@ -389,6 +385,177 @@ class InputConfigDialog(QDialog):
     @property
     def name(self) -> str:
         return self.name_edit.text().strip()
+
+
+# ==========================================================================
+# Filtros y efectos (corrección de color, croma, ruido de micrófono, etc.)
+# ==========================================================================
+class FiltersDialog(QDialog):
+    def __init__(self, source, name: str, parent=None) -> None:
+        super().__init__(parent)
+        from pylibobs import enum_filter_types
+        from pylibobs.enumeration import get_source_display_name
+        from pylibobs._ffi import get_lib
+
+        self.source = source
+        self.setWindowTitle(f"Filtros · {name}")
+        self.resize(760, 520)
+        lib = get_lib()
+        want = 2 if (lib.obs_get_source_output_flags(source.id.encode()) & 1) == 0 else 1  # 1 video, 2 audio
+        self.types = []
+        for fid in enum_filter_types():
+            try:
+                flags = lib.obs_get_source_output_flags(fid.encode())
+            except Exception:
+                continue
+            if flags & want:
+                self.types.append((get_source_display_name(fid) or fid, fid))
+        self.types.sort()
+        self.filters = []
+        self.form = None
+        self.cur = None
+
+        lay = QHBoxLayout(self)
+        left = QVBoxLayout()
+        left.addWidget(QLabel("Filtros (se aplican de arriba a abajo)"))
+        self.list = QListWidget()
+        self.list.currentRowChanged.connect(self._pick)
+        left.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        add = QPushButton("＋")
+        add.setToolTip("Agregar filtro")
+        add.clicked.connect(self._add)
+        rem = QPushButton("－")
+        rem.setToolTip("Quitar filtro")
+        rem.clicked.connect(self._remove)
+        up = QPushButton("▲")
+        up.clicked.connect(lambda *_: self._move(-1))
+        down = QPushButton("▼")
+        down.clicked.connect(lambda *_: self._move(1))
+        for b in (add, rem, up, down):
+            row.addWidget(b)
+        left.addLayout(row)
+        lay.addLayout(left, 1)
+
+        right = QVBoxLayout()
+        self.enabled = QCheckBox("Activado")
+        self.enabled.toggled.connect(self._toggle)
+        right.addWidget(self.enabled)
+        self.holder = QScrollArea()
+        self.holder.setWidgetResizable(True)
+        self.holder.setFrameShape(QFrame.NoFrame)
+        right.addWidget(self.holder, 1)
+        buttons = QHBoxLayout()
+        apply_b = QPushButton("Aplicar")
+        apply_b.clicked.connect(self._apply)
+        close_b = QPushButton("Cerrar")
+        close_b.setObjectName("primary")
+        close_b.clicked.connect(self._close)
+        buttons.addStretch(1)
+        buttons.addWidget(apply_b)
+        buttons.addWidget(close_b)
+        right.addLayout(buttons)
+        lay.addLayout(right, 2)
+        self._reload()
+
+    def _reload(self, select: int = 0) -> None:
+        for f in self.filters:
+            try:
+                f.release()
+            except Exception:
+                pass
+        self.filters = list(self.source.filters())
+        self.list.blockSignals(True)
+        self.list.clear()
+        for f in self.filters:
+            self.list.addItem(f.name)
+        self.list.blockSignals(False)
+        if self.filters:
+            self.list.setCurrentRow(min(select, len(self.filters) - 1))
+        else:
+            self._pick(-1)
+
+    def _pick(self, row: int) -> None:
+        self.cur = self.filters[row] if 0 <= row < len(self.filters) else None
+        old = self.holder.takeWidget()
+        if old is not None:
+            old.deleteLater()
+        self.form = None
+        self.enabled.setEnabled(self.cur is not None)
+        if self.cur is None:
+            self.holder.setWidget(QLabel("Agrega un filtro con «＋»."))
+            return
+        self.enabled.blockSignals(True)
+        self.enabled.setChecked(self.cur.enabled)
+        self.enabled.blockSignals(False)
+        self.form = PropertiesForm(self.cur)
+        self.holder.setWidget(self.form)
+
+    def _add(self, *_) -> None:
+        from pylibobs import Filter
+
+        menu = QMenu(self)
+        for label, fid in self.types:
+            menu.addAction(label, lambda fid=fid, label=label: self._create(fid, label))
+        menu.exec(self.mapToGlobal(self.rect().center()))
+
+    def _create(self, fid: str, label: str) -> None:
+        from pylibobs import Filter
+
+        names = {f.name for f in self.filters}
+        n, name = 1, label
+        while name in names:
+            n += 1
+            name = f"{label} {n}"
+        try:
+            flt = Filter.create(fid, name, {})
+            self.source.add_filter(flt)
+            flt.release()
+        except Exception:
+            log.exception("No se pudo agregar el filtro %s", fid)
+            return
+        self._reload(len(self.filters))
+
+    def _remove(self, *_) -> None:
+        if self.cur is None:
+            return
+        row = self.list.currentRow()
+        self.source.remove_filter(self.cur)
+        self._reload(row)
+
+    def _move(self, delta: int) -> None:
+        if self.cur is None:
+            return
+        row = self.list.currentRow()
+        new = row + delta
+        if 0 <= new < len(self.filters):
+            self.source.filter_set_index(self.cur, new)
+            self._reload(new)
+
+    def _toggle(self, on: bool) -> None:
+        if self.cur is not None:
+            self.cur.enabled = bool(on)
+
+    def _apply(self, *_) -> None:
+        try:
+            if self.form is not None:
+                self.form.apply()
+                self.form.rebuild()
+        except Exception:
+            log.exception("Error al aplicar el filtro")
+
+    def _close(self, *_) -> None:
+        self._apply()
+        self.accept()
+
+    def done(self, r) -> None:
+        for f in self.filters:
+            try:
+                f.release()
+            except Exception:
+                pass
+        self.filters = []
+        super().done(r)
 
 
 # ==========================================================================
