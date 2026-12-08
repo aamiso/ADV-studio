@@ -53,6 +53,9 @@ QFrame#tile[state="preview"] {{ border: 2px solid {c['accent']}; }}
 QFrame#tile[state="program"] {{ border: 2px solid {c['danger']}; }}
 QFrame#videoFrame {{ background: {c['video']}; border: 2px solid {c['border']}; border-radius: 6px; }}
 QFrame#videoFrame[role="preview"] {{ border-color: {c['accent']}; }}
+QLabel#paneBar {{ color: #ffffff; font-weight: 600; font-size: 12px; padding-left: 8px; border-top-left-radius: 4px; border-top-right-radius: 4px; }}
+QLabel#paneBar[role="preview"] {{ background: {c['accent']}; }}
+QLabel#paneBar[role="program"] {{ background: {c['danger']}; }}
 QFrame#videoFrame[role="program"] {{ border-color: {c['danger']}; }}
 QFrame#mixer {{ background: {c['panel']}; border-left: 1px solid {c['border']}; }}
 QFrame#biblePanel {{ background: transparent; border-top: 1px solid {c['border']}; }}

@@ -41,7 +41,7 @@ sys.excepthook = _excepthook
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,  # noqa: E402
-                               QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
+                               QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import config  # noqa: E402
@@ -67,6 +67,41 @@ def safe(fn):
     return wrapper
 
 
+class AspectBox(QWidget):
+    """Acomoda el marco de video (barra de título + video) y su reproductor con la proporción
+    del lienzo, para que el borde de color abrace el video sin franjas negras de sobra."""
+
+    BORDER, BAR = 4, 22  # 2 px de borde a cada lado + barra de título
+
+    def __init__(self, frame: QWidget, player: QWidget) -> None:
+        super().__init__()
+        self.frame, self.player = frame, player
+        frame.setParent(self)
+        player.setParent(self)
+        frame.show()
+        player.show()
+        self.ratio = 16 / 9
+        self.setMinimumSize(320, 200)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_ratio(self, ratio: float) -> None:
+        self.ratio = ratio
+        self._layout()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._layout()
+
+    def _layout(self) -> None:
+        ph = self.player.height()
+        vw = max(min(self.width() - self.BORDER, (self.height() - self.BORDER - self.BAR - ph) * self.ratio), 40)
+        vh = vw / self.ratio
+        fw, fh = int(vw + self.BORDER), int(vh + self.BORDER + self.BAR)
+        x, y = (self.width() - fw) // 2, max((self.height() - fh - ph) // 2, 0)
+        self.frame.setGeometry(x, y, fw, fh)
+        self.player.setGeometry(x, y + fh, fw, ph)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, cfg: dict, saved_inputs: list[dict], colors: dict) -> None:
         super().__init__()
@@ -76,6 +111,7 @@ class MainWindow(QMainWindow):
         self.engine = Engine(cfg)
         self.tiles: dict[int, InputTile] = {}
         self.strips: dict[int, AudioStrip] = {}
+        self.aspect_boxes: list = []
         self.effect_key = cfg.get("transition", "fade")
         self._engine_ok = False
 
@@ -115,8 +151,8 @@ class MainWindow(QMainWindow):
         top.setSpacing(12)
         self.preview_video = NativeVideo()
         self.program_video = NativeVideo()
-        self.preview_title = QLabel("Vista previa")
-        self.program_title = QLabel("En vivo")
+        self.preview_title = QLabel("VISTA PREVIA")
+        self.program_title = QLabel("EN VIVO")
         self.preview_player = PlayerBar(self.colors)
         self.program_player = PlayerBar(self.colors)
         top.addLayout(self._panel(self.preview_title, self.preview_video, "preview", self.preview_player), 1)
@@ -238,20 +274,21 @@ class MainWindow(QMainWindow):
         return outer
 
     def _panel(self, title: QLabel, video: NativeVideo, role: str, player=None) -> QVBoxLayout:
-        title.setObjectName("panelTitle")
+        title.setObjectName("paneBar")
+        title.setProperty("role", role)
+        title.setFixedHeight(AspectBox.BAR)
         frame = QFrame()
         frame.setObjectName("videoFrame")
         frame.setProperty("role", role)
         fl = QVBoxLayout(frame)
-        fl.setContentsMargins(3, 3, 3, 3)
-        video.setMinimumSize(300, 170)
-        fl.addWidget(video)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.setSpacing(0)
+        fl.addWidget(title)
+        fl.addWidget(video, 1)
+        box = AspectBox(frame, player)
+        self.aspect_boxes.append(box)
         col = QVBoxLayout()
-        col.setSpacing(4)
-        col.addWidget(title)
-        col.addWidget(frame, 1)
-        if player is not None:
-            col.addWidget(player)
+        col.addWidget(box, 1)
         return col
 
     def _transition_column(self) -> QVBoxLayout:
@@ -354,6 +391,8 @@ class MainWindow(QMainWindow):
         self.program_video.create_display()
         self.preview_video.create_display()
 
+        for box in self.aspect_boxes:
+            box.set_ratio(e.W / e.H)
         self.master = MasterStrip(e, self.colors)
         self.mixer_split.addWidget(self.master)
         self._fill_effect_menu()
@@ -438,8 +477,8 @@ class MainWindow(QMainWindow):
             self.editor.refresh()
         self.preview_player.set_input(e.preview)
         self.program_player.set_input(e.program)
-        self.preview_title.setText("Vista previa" + (f" · {e.preview.name}" if e.preview else ""))
-        self.program_title.setText("En vivo" + (f" · {e.program.name}" if e.program else ""))
+        self.preview_title.setText("VISTA PREVIA" + (f"  ·  {e.preview.name}" if e.preview else ""))
+        self.program_title.setText("EN VIVO" + (f"  ·  {e.program.name}" if e.program else ""))
 
     @safe
     def on_add_input(self, *_) -> None:
@@ -643,6 +682,7 @@ class MainWindow(QMainWindow):
 
     def save(self) -> None:
         if self._engine_ok:
+            self.cfg["schema"] = 2
             self.cfg["overlays"] = [self.engine.overlay_input(i).name if self.engine.overlay_input(i) else None
                                     for i in range(N_OVERLAYS)]
             config.save(self.cfg, self.engine.export_inputs())

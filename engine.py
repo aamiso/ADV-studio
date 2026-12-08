@@ -691,7 +691,7 @@ class Engine:
         for it in items:
             try:
                 inp = self.add_input(it["type"], it.get("name"), it.get("settings") or {})
-                if "volume" in it:
+                if "volume" in it and self.cfg.get("schema", 1) >= 2:  # versiones viejas guardaron 0 por error
                     self.set_input_volume(inp, float(it["volume"]))
                 if it.get("muted"):
                     self.set_muted(inp, True)
