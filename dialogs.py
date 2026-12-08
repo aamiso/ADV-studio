@@ -124,6 +124,7 @@ class PropertiesForm(QWidget):
         super().__init__(parent)
         self.source = source
         self._getters: dict[str, callable] = {}
+        self._actual: dict = {}
         self._form = QFormLayout(self)
         self._form.setContentsMargins(0, 0, 0, 0)
         self._form.setVerticalSpacing(8)
@@ -135,6 +136,7 @@ class PropertiesForm(QWidget):
         while self._form.rowCount():
             self._form.removeRow(0)
         self._getters.clear()
+        self._actual.clear()
 
         props = Properties.from_source(self.source)
         settings = self.source.get_settings()
@@ -161,7 +163,8 @@ class PropertiesForm(QWidget):
 
         if not self._getters:
             self._form.addRow(QLabel("Este input no tiene opciones para cambiar."))
-        self._initial = self.collect()
+        # Un combo puede mostrar su 1er item aunque el valor real sea "": se compara contra el real.
+        self._initial = {k: self._actual.get(k, v) for k, v in self.collect().items()}
 
     # ------------------------------------------------------------------
     def _make(self, prop, s):
@@ -258,6 +261,7 @@ class PropertiesForm(QWidget):
                 idx = w.count() - 1
             if idx >= 0:
                 w.setCurrentIndex(idx)
+            self._actual[name] = cur
             return w, w.currentData
 
         if t in (PropertyType.COLOR, PropertyType.COLOR_ALPHA):
