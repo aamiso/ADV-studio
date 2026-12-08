@@ -692,6 +692,11 @@ class MainWindow(QMainWindow):
         self.status.setText(("Error: " if error else "") + text)
 
     def _tick(self) -> None:
+        self.engine.poll_levels()
+        self._diag_t = getattr(self, "_diag_t", 0) + 1
+        if self._diag_t % 50 == 1:  # cada 5 s al log, para encontrar fallas de audio
+            for line in self.engine.audio_report():
+                log.info(line)
         for tile in self.tiles.values():
             tile.update_level()
         for strip in self.strips.values():

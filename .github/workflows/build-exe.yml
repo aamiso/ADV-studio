@@ -23,6 +23,9 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
+      - name: Pruebas
+        run: python -m unittest discover -s tests -v
+
       - name: Comprobar que el motor carga (informativo)
         continue-on-error: true
         run: python -c "import pylibobs; from pylibobs._ffi import get_lib; print('libobs version:', get_lib().obs_get_version_string())"
