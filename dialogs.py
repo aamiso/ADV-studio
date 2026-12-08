@@ -161,6 +161,7 @@ class PropertiesForm(QWidget):
 
         if not self._getters:
             self._form.addRow(QLabel("Este input no tiene opciones para cambiar."))
+        self._initial = self.collect()
 
     # ------------------------------------------------------------------
     def _make(self, prop, s):
@@ -313,8 +314,14 @@ class PropertiesForm(QWidget):
     def collect(self) -> dict:
         return {name: getter() for name, getter in self._getters.items() if getter is not None}
 
-    def apply(self) -> None:
-        self.source.update(self.collect())
+    def apply(self) -> bool:
+        """Solo manda al motor lo que cambió (re-aplicar todo reinicia cámaras y archivos y se pega)."""
+        now = self.collect()
+        changed = {k: v for k, v in now.items() if v != self._initial.get(k)}
+        if changed:
+            self.source.update(changed)
+            self._initial = now
+        return bool(changed)
 
 
 class InputConfigDialog(QDialog):
@@ -366,8 +373,8 @@ class InputConfigDialog(QDialog):
 
     def _apply(self, *_) -> None:
         try:
-            self.form.apply()
-            self.form.rebuild()  # algunas opciones dependen de otras (p. ej. resoluciones)
+            if self.form.apply():
+                self.form.rebuild()  # algunas opciones dependen de otras (p. ej. resoluciones)
         except Exception:
             log.exception("Error al aplicar la configuración")
 
@@ -538,8 +545,7 @@ class FiltersDialog(QDialog):
 
     def _apply(self, *_) -> None:
         try:
-            if self.form is not None:
-                self.form.apply()
+            if self.form is not None and self.form.apply():
                 self.form.rebuild()
         except Exception:
             log.exception("Error al aplicar el filtro")

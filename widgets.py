@@ -5,13 +5,17 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QPainter
+
+from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
 
 log = logging.getLogger("adv.widgets")
 
-TILE_VIDEO_W, TILE_VIDEO_H = 176, 99
+TILE_VIDEO_W, TILE_VIDEO_H = 168, 95
+METER_W = 10
 
 
 class NativeVideo(QWidget):
@@ -135,7 +139,7 @@ class InputTile(QFrame):
         self.inp = inp
         self.setObjectName("tile")
         self.setProperty("state", "")
-        self.setFixedWidth(TILE_VIDEO_W + 14)
+        self.setFixedWidth(TILE_VIDEO_W + METER_W + 24)
         self.video: NativeVideo | None = None
         self.bar: LevelBar | None = None
 
@@ -149,8 +153,9 @@ class InputTile(QFrame):
         self.title.setMinimumWidth(10)
         gear = QToolButton()
         gear.setObjectName("gear")
-        gear.setText("Ajustes")
-        gear.setToolTip("Configurar este input")
+        gear.setIcon(icon("gear", colors["sub"]))
+        gear.setIconSize(QSize(16, 16))
+        gear.setToolTip("Ajustes de este input")
         gear.setFocusPolicy(Qt.NoFocus)
         gear.clicked.connect(lambda *_: self.configure.emit(self.inp))
         head.addWidget(self.title, 1)
@@ -165,12 +170,17 @@ class InputTile(QFrame):
             self.video.setFixedSize(TILE_VIDEO_W, TILE_VIDEO_H)
             self.video.clicked.connect(lambda: self.selected.emit(self.inp))
             self.video.context_requested.connect(lambda pos: self.menu_requested.emit(self.inp, pos))
-            lay.addWidget(self.video)
-            if inp.has_audio:
-                self.bar = LevelBar()
-                self.bar.bg = QColor(colors["meter_bg"])
-                self.bar.setToolTip("Sonido de este input. El volumen se cambia en el mezclador de audio.")
-                lay.addWidget(self.bar)
+            vrow = QHBoxLayout()
+            vrow.setContentsMargins(0, 0, 0, 0)
+            vrow.setSpacing(6)
+            vrow.addWidget(self.video)
+            self.bar = LevelBar(vertical=True)
+            self.bar.bg = QColor(colors["meter_bg"])
+            self.bar.setFixedWidth(METER_W)
+            self.bar.setToolTip("Sonido de este input. El volumen está en el mezclador de audio.")
+            self.bar.setVisible(bool(inp.has_audio))
+            vrow.addWidget(self.bar)
+            lay.addLayout(vrow)
         self.set_index(index)
 
     def update_level(self) -> None:
@@ -212,19 +222,23 @@ def _fmt_ms(ms: int) -> str:
 class PlayerBar(QWidget):
     """Reproductor para videos: línea de tiempo, Reiniciar y Play/Pausa."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, colors: dict, parent=None) -> None:
         super().__init__(parent)
         self.inp = None
         self._drag = False
+        self._ic = {n: icon(n, colors["text"]) for n in ("play", "pause", "restart")}
         self.setFixedHeight(36)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 2, 0, 2)
         lay.setSpacing(6)
         self.restart_btn = QPushButton("Reiniciar")
+        self.restart_btn.setIcon(self._ic["restart"])
         self.restart_btn.setFocusPolicy(Qt.NoFocus)
         self.restart_btn.clicked.connect(self._restart)
-        self.play_btn = QPushButton("Play")
-        self.play_btn.setFixedWidth(64)
+        self.play_btn = QPushButton()
+        self.play_btn.setIcon(self._ic["play"])
+        self.play_btn.setToolTip("Reproducir / pausar")
+        self.play_btn.setFixedWidth(40)
         self.play_btn.setFocusPolicy(Qt.NoFocus)
         self.play_btn.clicked.connect(self._play)
         self.slider = QSlider(Qt.Horizontal)
@@ -272,7 +286,7 @@ class PlayerBar(QWidget):
             return
         src = self.inp.source
         dur, cur = src.media_duration, src.media_time
-        self.play_btn.setText("Pausa" if src.media_state == 1 else "Play")
+        self.play_btn.setIcon(self._ic["pause" if src.media_state == 1 else "play"])
         if dur > 0:
             if not self._drag:
                 self.slider.setValue(int(1000 * min(cur, dur) / dur))

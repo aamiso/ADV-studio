@@ -49,6 +49,7 @@ import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Engine  # noqa: E402
 from editor import PreviewEditor
+from icons import icon
 from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
 
@@ -116,8 +117,8 @@ class MainWindow(QMainWindow):
         self.program_video = NativeVideo()
         self.preview_title = QLabel("Vista previa")
         self.program_title = QLabel("En vivo")
-        self.preview_player = PlayerBar()
-        self.program_player = PlayerBar()
+        self.preview_player = PlayerBar(self.colors)
+        self.program_player = PlayerBar(self.colors)
         top.addLayout(self._panel(self.preview_title, self.preview_video, "preview", self.preview_player), 1)
         top.addLayout(self._transition_column())
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
@@ -141,7 +142,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setFixedHeight(206)
+        scroll.setFixedHeight(168)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         bl.addWidget(scroll)
 
@@ -161,6 +162,8 @@ class MainWindow(QMainWindow):
         settings_btn = QToolButton()
         settings_btn.setObjectName("gear")
         settings_btn.setText("Configuración")
+        settings_btn.setIcon(icon("gear", self.colors["sub"]))
+        settings_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         settings_btn.setStyleSheet("QToolButton { font-size: 13px; }")
         settings_btn.setFocusPolicy(Qt.NoFocus)
         settings_btn.clicked.connect(self.on_settings)
@@ -271,7 +274,7 @@ class MainWindow(QMainWindow):
         self.effect_btn.setFixedWidth(84)
         self.effect_btn.clicked.connect(self.on_effect)
         self.effect_menu_btn = QToolButton()
-        self.effect_menu_btn.setText("▾")
+        self.effect_menu_btn.setIcon(icon("chevron", self.colors["text"]))
         self.effect_menu_btn.setToolTip("Más transiciones")
         self.effect_menu_btn.setFocusPolicy(Qt.NoFocus)
         self.effect_menu_btn.setFixedWidth(28)

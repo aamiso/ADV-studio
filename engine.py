@@ -283,7 +283,7 @@ class Engine:
         inp = Input(self._uid, type_key, name, source)
         try:
             from pylibobs._ffi import get_lib as _gl
-            inp.has_audio = bool(int(_gl().obs_get_source_output_flags(kind.encode())) & 2)
+            inp.has_audio = kind == "dshow_input" or bool(int(_gl().obs_get_source_output_flags(kind.encode())) & 2)
         except Exception:
             inp.has_audio = not spec["video"]
         if type_key == "camera" and not settings:
@@ -492,7 +492,7 @@ class Engine:
     # Audio: volumen de cada canal, master y lo que se escucha
     # ------------------------------------------------------------------
     def _apply_volume(self, inp: Input) -> None:
-        inp.source.volume = inp.vol * self.master_volume
+        inp.source.volume = 0.0 if inp.source.muted else inp.vol * self.master_volume
 
     def set_input_volume(self, inp: Input, v: float) -> None:
         inp.vol = float(v)
@@ -507,6 +507,7 @@ class Engine:
 
     def set_muted(self, inp: Input, on: bool) -> None:
         inp.source.muted = bool(on)
+        self._apply_volume(inp)  # silenciar también baja el volumen a 0, así no se cuela por la transición
         self.sync_monitoring()
 
     def set_listen(self, on: bool) -> None:
