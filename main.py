@@ -50,6 +50,7 @@ from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDi
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
 from editor import PreviewEditor
 from buses_dialog import BusesDialog
+from multiview import CleanOutput, MultiviewWindow, go_fullscreen, screen_list
 from overlay_dialog import OverlayDialog
 from scenes_dialog import ScenesDialog
 from icons import icon
@@ -216,6 +217,7 @@ class MainWindow(QMainWindow):
         settings_btn.setFocusPolicy(Qt.NoFocus)
         settings_btn.clicked.connect(self.on_settings)
         h.addWidget(self.add_btn)
+        h.addWidget(self._button("Multiview", self.open_multiview))
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
         h.addSpacing(12)
@@ -609,6 +611,31 @@ class MainWindow(QMainWindow):
             self.save()
 
     @safe
+    def open_multiview(self, *_) -> None:
+        if not self._engine_ok:
+            return
+        if getattr(self, "mv", None) is None:
+            self.mv = MultiviewWindow(self)
+        self.mv.show()
+        self.mv.raise_()
+
+    @safe
+    def open_clean_output(self, *_) -> None:
+        """Ventana con solo Program (sin textos). Va a pantalla completa en el monitor elegido en el Multiview."""
+        if not self._engine_ok:
+            return
+        old = getattr(self, "clean", None)
+        if old is not None and old.isVisible():
+            old.close()
+            return
+        self.clean = CleanOutput(self)
+        mv = getattr(self, "mv", None)
+        screens = screen_list()
+        scr = mv.screens.currentData() if mv is not None else screens[-1][1]
+        self.clean.show()
+        go_fullscreen(self.clean, scr)
+
+    @safe
     def open_buses(self, *_) -> None:
         BusesDialog(self.engine, self).exec()
         self.save()
@@ -935,6 +962,9 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.timer.stop()
+        for w in (getattr(self, "mv", None), getattr(self, "clean", None)):
+            if w is not None:
+                w.close()  # sueltan sus pantallas de libobs antes de apagar el motor
         try:
             self.save()
             for tile in self.tiles.values():
