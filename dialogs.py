@@ -32,7 +32,7 @@ class AddInputDialog(QDialog):
         from core.streams import PLACEHOLDER, STREAM_KINDS
 
         self.setWindowTitle("Agregar input")
-        self.resize(780, 470)
+        self.resize(900, 620)
         self.engine = engine
         self.type_key: str | None = None
         self.settings: dict | None = None
@@ -81,12 +81,17 @@ class AddInputDialog(QDialog):
         note.setWordWrap(True)
         form.addRow(note)
 
-        self.generic = QLabel("Al aceptar se abre la configuración de este input.")
-        self.generic.setObjectName("sub")
-        self.generic.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.generic.setWordWrap(True)
+        self.form_box = QVBoxLayout()
+        self.form_box.setAlignment(Qt.AlignTop)
+        holder = QWidget()
+        holder.setLayout(self.form_box)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(holder)
+        self._tmp = None  # (fuente temporal, formulario) del tipo elegido
         self.pages = QStackedWidget()
-        self.pages.addWidget(self.generic)
+        self.pages.addWidget(scroll)
         self.pages.addWidget(stream)
 
         self.name_edit = QLineEdit()
@@ -113,6 +118,8 @@ class AddInputDialog(QDialog):
                 self.list.setCurrentRow(i)
                 break
 
+        fit_to_screen(self)
+
     def _on_pick(self, item, _prev) -> None:
         if item is None:
             return
@@ -121,8 +128,46 @@ class AddInputDialog(QDialog):
             return
         self.type_key = key
         self.pages.setCurrentIndex(1 if key == "stream" else 0)
+        self._drop_tmp()
+        if key != "stream":
+            self._load_form(key)
         if not self._name_touched:
             self.name_edit.setText(self.engine.unique_name(INPUT_TYPES[key]["base"]))
+
+    def _load_form(self, key: str) -> None:
+        """Opciones reales del tipo elegido (cámara, dispositivo, archivo...) usando una fuente temporal."""
+        from pylibobs import Source
+
+        try:
+            src = Source.create(self.engine.resolve_kind(key), f"__nuevo_{key}", {})
+        except Exception:
+            log.exception("No se pudieron leer las opciones de %s", key)
+            self.form_box.addWidget(QLabel("Al aceptar se abre la configuración de este input."))
+            return
+        form = PropertiesForm(src)
+        self.form_box.addWidget(form)
+        self._tmp = (src, form)
+
+    def _drop_tmp(self) -> None:
+        while self.form_box.count():
+            w = self.form_box.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        if self._tmp is not None:
+            try:
+                self._tmp[0].release()
+            except Exception:
+                log.exception("Error liberando la fuente temporal")
+            self._tmp = None
+
+    def done(self, result: int) -> None:
+        if result == QDialog.Accepted and self._tmp is not None:
+            import json
+
+            self._tmp[1].apply()
+            self.settings = json.loads(self._tmp[0].get_settings().to_json())
+        self._drop_tmp()
+        super().done(result)
 
     def accept(self) -> None:
         if self.type_key is None:
