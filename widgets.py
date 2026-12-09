@@ -8,7 +8,6 @@ from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QPainter
 
-from audio import BUS_NAMES
 from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
@@ -357,6 +356,8 @@ class AudioStrip(_StripBase):
         self.slider.valueChanged.connect(self._on_volume)
         self.mute.toggled.connect(lambda on: engine.set_muted(inp, on))
 
+        self.lay.removeWidget(self.mute)
+        self.mute.setText("Mute")
         self.solo = QToolButton()
         self.solo.setText("Solo")
         self.solo.setCheckable(True)
@@ -364,22 +365,10 @@ class AudioStrip(_StripBase):
         self.solo.setToolTip("Oír solo este canal por tus audífonos. No cambia lo que se graba ni se transmite.")
         self.solo.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
         self.solo.toggled.connect(lambda on: engine.set_solo(inp, on))
-        self.lay.addWidget(self.solo)
         row = QHBoxLayout()
         row.setSpacing(2)
-        mask = inp.buses if inp.buses is not None else 1
-        self.route_btns = []
-        for bus, name in enumerate(BUS_NAMES):
-            b = QToolButton()
-            b.setText(name)
-            b.setCheckable(True)
-            b.setChecked(bool(mask & (1 << bus)))
-            b.setFocusPolicy(Qt.NoFocus)
-            b.setToolTip(f"Mandar este canal al bus {name}" + (" (Master)" if bus == 0 else ""))
-            b.setStyleSheet("QToolButton { padding: 2px 0; font-size: 10px; min-width: 16px; }")
-            b.toggled.connect(lambda on, bus=bus: engine.set_route(inp, bus, on))
-            row.addWidget(b)
-            self.route_btns.append(b)
+        row.addWidget(self.mute)
+        row.addWidget(self.solo)
         self.lay.addLayout(row)
 
     def _on_volume(self, value: int) -> None:
@@ -414,6 +403,12 @@ class MasterStrip(_StripBase):
         self.listen.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
         self.listen.toggled.connect(engine.set_listen)
         self.lay.addWidget(self.listen)
+        self.buses = QToolButton()
+        self.buses.setText("Buses…")
+        self.buses.setFocusPolicy(Qt.NoFocus)
+        self.buses.setToolTip("Opciones avanzadas: a qué bus va cada canal y qué mezcla se graba o se transmite.")
+        self.buses.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
+        self.lay.addWidget(self.buses)
 
     def _on_volume(self, value: int) -> None:
         self.engine.set_master_volume(value / 100.0)
@@ -422,26 +417,3 @@ class MasterStrip(_StripBase):
     def update_level(self) -> None:
         self.bar.set_db(self.engine.master_level_db())
 
-
-class BusStrip(_StripBase):
-    """Bus A o B: solo medidor. Dice a qué salida va (transmisión, grabación o ninguna)."""
-
-    def __init__(self, engine, bus: int, colors: dict, parent=None) -> None:
-        super().__init__(BUS_NAMES[bus], 1.0, False, colors, parent)
-        self.engine, self.bus = engine, bus
-        for w in (self.slider, self.vol, self.mute):
-            w.setVisible(False)
-        self.dest = QLabel("")
-        self.dest.setObjectName("sub")
-        self.dest.setStyleSheet("font-size: 10px;")
-        self.dest.setAlignment(Qt.AlignCenter)
-        self.dest.setWordWrap(True)
-        self.lay.addWidget(self.dest)
-
-    def update_level(self) -> None:
-        self.bar.set_db(self.engine.bus_level_db(self.bus))
-        c = self.engine.cfg
-        to = [n for n, key in (("Transmisión", "stream_bus"), ("Grabación", "rec_bus")) if int(c.get(key, 0)) == self.bus]
-        text = " y ".join(to) if to else "Sin salida"
-        if self.dest.text() != text:
-            self.dest.setText(text)

@@ -49,10 +49,11 @@ import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
 from editor import PreviewEditor
+from buses_dialog import BusesDialog
 from overlay_dialog import OverlayDialog
 from scenes_dialog import ScenesDialog
 from icons import icon
-from widgets import AudioStrip, BusStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
+from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
 
 def safe(fn):
@@ -410,9 +411,7 @@ class MainWindow(QMainWindow):
             box.set_ratio(e.W / e.H)
         self.master = MasterStrip(e, self.colors)
         self.mixer_split.addWidget(self.master)
-        self.bus_strips = [BusStrip(e, b, self.colors) for b in (1, 2)]
-        for bs in self.bus_strips:
-            self.mixer_split.addWidget(bs)
+        self.master.buses.clicked.connect(self.open_buses)
         self._fill_effect_menu()
 
         problems = e.import_inputs(self.saved_inputs)
@@ -608,6 +607,11 @@ class MainWindow(QMainWindow):
         self._refresh()
         if save:
             self.save()
+
+    @safe
+    def open_buses(self, *_) -> None:
+        BusesDialog(self.engine, self).exec()
+        self.save()
 
     @safe
     def open_scenes(self, sc=None) -> None:
@@ -897,8 +901,6 @@ class MainWindow(QMainWindow):
             strip.update_level()
         if self.master is not None:
             self.master.update_level()
-        for bs in self.bus_strips:
-            bs.update_level()
         self.preview_player.refresh()
         self.program_player.refresh()
         e = self.engine
