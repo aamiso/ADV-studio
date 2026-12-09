@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
+from PySide6.QtWidgets import (QMessageBox, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout,
@@ -23,20 +23,23 @@ log = logging.getLogger("adv.dialogs")
 # Agregar input
 # ==========================================================================
 class AddInputDialog(QDialog):
+    """Como en vMix: la lista de tipos a la izquierda y sus opciones a la derecha."""
+
     def __init__(self, engine, parent=None) -> None:
         super().__init__(parent)
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QSpinBox, QStackedWidget
+
+        from core.streams import PLACEHOLDER, STREAM_KINDS
+
         self.setWindowTitle("Agregar input")
-        self.setMinimumWidth(420)
-        self.setMinimumHeight(420)
+        self.resize(780, 470)
         self.engine = engine
         self.type_key: str | None = None
+        self.settings: dict | None = None
         self._name_touched = False
 
-        lay = QVBoxLayout(self)
-        lay.setSpacing(10)
-        lay.addWidget(QLabel("¿Qué quieres agregar?"))
-
         self.list = QListWidget()
+        self.list.setFixedWidth(220)
         header_done = False
         for key, spec in INPUT_TYPES.items():
             if spec.get("extra") and not header_done:
@@ -52,19 +55,58 @@ class AddInputDialog(QDialog):
             self.list.addItem(item)
         self.list.currentItemChanged.connect(self._on_pick)
         self.list.itemDoubleClicked.connect(lambda *_: self.accept())
-        lay.addWidget(self.list)
 
-        lay.addWidget(QLabel("Nombre"))
+        # página de «Stream / SRT»
+        self.s_kind = QComboBox()
+        for k, label in STREAM_KINDS:
+            self.s_kind.addItem(label, k)
+        self.s_url = QLineEdit()
+        self.s_buf = QSpinBox()
+        self.s_buf.setRange(1, 64)
+        self.s_buf.setValue(2)
+        self.s_buf.setSuffix(" MB")
+        self.s_low = QCheckBox("Baja latencia")
+        self.s_kind.currentIndexChanged.connect(
+            lambda *_: self.s_url.setPlaceholderText(PLACEHOLDER[self.s_kind.currentData()]))
+        self.s_kind.currentIndexChanged.emit(0)
+        stream = QWidget()
+        form = QFormLayout(stream)
+        form.addRow("Tipo de stream", self.s_kind)
+        form.addRow("Dirección (URL)", self.s_url)
+        form.addRow("Buffer", self.s_buf)
+        form.addRow("", self.s_low)
+        note = QLabel("SRT: escribe la dirección que te da el otro equipo. Con «esperar la conexión», la app abre el "
+                      "puerto y el otro equipo (por ejemplo la cámara o OBS) se conecta a ti.")
+        note.setObjectName("sub")
+        note.setWordWrap(True)
+        form.addRow(note)
+
+        self.generic = QLabel("Al aceptar se abre la configuración de este input.")
+        self.generic.setObjectName("sub")
+        self.generic.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.generic.setWordWrap(True)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self.generic)
+        self.pages.addWidget(stream)
+
         self.name_edit = QLineEdit()
         self.name_edit.textEdited.connect(lambda *_: setattr(self, "_name_touched", True))
-        lay.addWidget(self.name_edit)
-
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel | QDialogButtonBox.Ok)
         buttons.button(QDialogButtonBox.Ok).setText("Aceptar")
         buttons.button(QDialogButtonBox.Cancel).setText("Cancelar")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        lay.addWidget(buttons)
+
+        right = QVBoxLayout()
+        right.addWidget(self.pages, 1)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Nombre"))
+        row.addWidget(self.name_edit, 1)
+        right.addLayout(row)
+        right.addWidget(buttons)
+        main = QHBoxLayout(self)
+        main.addWidget(self.list)
+        main.addLayout(right, 1)
 
         for i in range(self.list.count()):
             if self.list.item(i).flags() & Qt.ItemIsEnabled:
@@ -78,12 +120,21 @@ class AddInputDialog(QDialog):
         if key is None:
             return
         self.type_key = key
+        self.pages.setCurrentIndex(1 if key == "stream" else 0)
         if not self._name_touched:
             self.name_edit.setText(self.engine.unique_name(INPUT_TYPES[key]["base"]))
 
     def accept(self) -> None:
         if self.type_key is None:
             return
+        if self.type_key == "stream":
+            from core.streams import stream_settings
+
+            if not self.s_url.text().strip():
+                QMessageBox.information(self, "Falta la dirección", "Escribe la dirección (URL) del stream.")
+                return
+            self.settings = stream_settings(self.s_kind.currentData(), self.s_url.text(),
+                                            self.s_buf.value(), self.s_low.isChecked())
         super().accept()
 
     @property

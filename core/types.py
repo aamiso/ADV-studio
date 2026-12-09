@@ -18,6 +18,7 @@ INPUT_TYPES: dict[str, dict] = {
                    video=True, base="Pantalla"),
     "image": dict(label="Imagen", kinds=["image_source"], video=True, base="Imagen"),
     "video": dict(label="Video", kinds=["ffmpeg_source"], video=True, base="Video"),
+    "stream": dict(label="Stream / SRT", kinds=["ffmpeg_source"], video=True, base="Stream"),
     "text": dict(label="Título o texto",
                  kinds=["text_gdiplus_v3", "text_gdiplus_v2", "text_gdiplus"],
                  video=True, base="Título"),

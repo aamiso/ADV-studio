@@ -535,12 +535,13 @@ class MainWindow(QMainWindow):
         dlg = AddInputDialog(self.engine, self)
         if dlg.exec() != QDialog.Accepted:
             return
-        inp = self.engine.add_input(dlg.type_key, dlg.name)
+        inp = self.engine.add_input(dlg.type_key, dlg.name, dlg.settings)
         self._add_tile(inp)
         if inp.is_video and self.current_scene() is not None:
             self.engine.scene_add(self.current_scene(), inp)
         self._refresh()
-        self.configure_input(inp)  # igual que en OBS: se abre la configuración del input nuevo
+        if not dlg.settings:  # un stream ya viene configurado desde la ventana de agregar
+            self.configure_input(inp)  # igual que en OBS: se abre la configuración del input nuevo
         self.save()
 
     # ==================================================================
