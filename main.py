@@ -49,6 +49,7 @@ import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Engine  # noqa: E402
 from editor import PreviewEditor
+from scenes_dialog import ScenesDialog
 from icons import icon
 from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
@@ -189,6 +190,7 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(14, 8, 14, 8)
         h.setSpacing(8)
         self.add_btn = self._button("Agregar input", self.on_add_input)
+        self.scenes_btn = self._button("Escenas", lambda *_: self.open_scenes())
         self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
         self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
         self.status = QLabel("Iniciando el motor…")
@@ -204,6 +206,7 @@ class MainWindow(QMainWindow):
         settings_btn.setFocusPolicy(Qt.NoFocus)
         settings_btn.clicked.connect(self.on_settings)
         h.addWidget(self.add_btn)
+        h.addWidget(self.scenes_btn)
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
         h.addSpacing(12)
@@ -405,6 +408,9 @@ class MainWindow(QMainWindow):
                 for inp in e.inputs:
                     if inp.name == name and inp.is_video:
                         e.set_overlay(n, inp)
+        e.import_scenes(self.cfg.get("scenes"))
+        for sc in e.scenes:
+            self._add_scene_tile(sc)
         self._refresh_overlays()
         self._refresh()
         if problems:
@@ -469,7 +475,7 @@ class MainWindow(QMainWindow):
 
     def _refresh(self) -> None:
         e = self.engine
-        for inp in e.inputs:
+        for inp in list(e.inputs) + list(e.scenes):
             if inp.uid in self.tiles:
                 state = "program" if inp is e.program else "preview" if inp is e.preview else ""
                 self.tiles[inp.uid].set_state(state)
@@ -492,6 +498,60 @@ class MainWindow(QMainWindow):
         self._refresh()
         self.configure_input(inp)  # igual que en OBS: se abre la configuración del input nuevo
         self.save()
+
+    # ==================================================================
+    # Escenas
+    # ==================================================================
+    def _add_scene_tile(self, sc) -> None:
+        tile = InputTile(sc, "Esc", self.engine, self.colors)
+        tile.selected.connect(self.on_select_input)
+        tile.configure.connect(lambda s: self.open_scenes(s))
+        tile.menu_requested.connect(self.on_scene_menu)
+        self.tiles[sc.uid] = tile
+        self.tiles_row.insertWidget(self.tiles_row.count() - 1, tile)
+        tile.video.create_display()
+
+    # Los usa la ventana de escenas para avisar de sus cambios
+    def scene_added(self, sc) -> None:
+        self._add_scene_tile(sc)
+        self._refresh()
+        self.save()
+
+    def scene_removing(self, sc) -> None:
+        tile = self.tiles.pop(sc.uid, None)
+        if tile is not None:
+            tile.shutdown()
+            self.tiles_row.removeWidget(tile)
+            tile.deleteLater()
+
+    def scenes_touched(self, save: bool = True, structure: bool = False) -> None:
+        if structure:
+            for sc in self.engine.scenes:
+                if sc.uid in self.tiles:
+                    self.tiles[sc.uid].set_name(sc.name)
+        self._refresh()
+        if save:
+            self.save()
+
+    @safe
+    def open_scenes(self, sc=None) -> None:
+        if not self._engine_ok:
+            return
+        dlg = getattr(self, "scenes_dlg", None)
+        if dlg is None:
+            dlg = self.scenes_dlg = ScenesDialog(self.engine, self, self)
+        dlg.refresh()
+        if sc is not None:
+            dlg.select_scene(sc)
+        dlg.show()
+        dlg.raise_()
+
+    @safe
+    def on_scene_menu(self, sc, pos) -> None:
+        menu = QMenu(self)
+        menu.addAction("Enviar a vista previa", lambda: self.on_select_input(sc))
+        menu.addAction("Editar escena…", lambda: self.open_scenes(sc))
+        menu.exec(pos)
 
     @safe
     def configure_input(self, inp) -> None:
@@ -579,7 +639,7 @@ class MainWindow(QMainWindow):
 
     @safe
     def remove_input(self, inp) -> None:
-        if inp is self.engine.program:
+        if self.engine.input_is_live(inp):
             QMessageBox.information(self, "No se puede quitar",
                                     "Ese input está en vivo. Cambia a otro antes de quitarlo.")
             return
@@ -600,6 +660,8 @@ class MainWindow(QMainWindow):
         self.mixer_hint.setVisible(not self.strips)
         self._refresh_overlays()
         self._renumber()
+        if getattr(self, "scenes_dlg", None) is not None:
+            self.scenes_dlg.refresh()
         self._refresh()
         self.save()
 
@@ -683,6 +745,7 @@ class MainWindow(QMainWindow):
     def save(self) -> None:
         if self._engine_ok:
             self.cfg["schema"] = 2
+            self.cfg["scenes"] = self.engine.export_scenes()
             self.cfg["overlays"] = [self.engine.overlay_input(i).name if self.engine.overlay_input(i) else None
                                     for i in range(N_OVERLAYS)]
             config.save(self.cfg, self.engine.export_inputs())

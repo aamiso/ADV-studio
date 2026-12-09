@@ -21,6 +21,7 @@ from pathlib import Path
 import logging
 
 from core.types import INPUT_TYPES, MAX_AUDIO_INPUTS, N_OVERLAYS, OVERLAY_CHANNEL0, TRANSITIONS, TRANSITION_BY_KEY, Input, parse_resolution  # noqa: F401 (main.py y dialogs.py los importan de aqui)
+from core.scenes import Composition, ScenesMixin  # noqa: F401
 from core.sources import SourcesMixin
 from core.transform import TransformMixin
 from core.layers import LayersMixin
@@ -31,7 +32,7 @@ from core.outputs import OutputsMixin
 log = logging.getLogger("adv.engine")
 
 
-class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsMixin, OutputsMixin):
+class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsMixin, OutputsMixin, ScenesMixin):
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
         self.master_volume = float(cfg.get("master_volume", 1.0))
@@ -46,6 +47,9 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
         self.fps = int(cfg.get("fps", 30))
 
         self.inputs: list[Input] = []
+        self.scenes: list[Composition] = []
+        self.selected_entry = None  # elemento de escena que se edita en la Vista previa
+        self._import_map: dict[int, Input] = {}  # posición guardada -> input recreado
         self.program: Input | None = None
         self.preview: Input | None = None
         self.preview_ptr = None  # lo lee el hilo gráfico de libobs
@@ -171,6 +175,12 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
                 self.clear_overlay(n)
             except Exception:
                 pass
+        self.program = self.preview = None
+        for sc in list(self.scenes):
+            try:
+                self.remove_scene(sc)
+            except Exception:
+                log.exception("Error al liberar la escena %s", sc.name)
         for inp in list(self.inputs):
             try:
                 self._release_input(inp)

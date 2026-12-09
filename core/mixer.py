@@ -61,10 +61,11 @@ class MixerMixin:
 
     def sync_monitoring(self) -> None:
         """Lo que escuchas es lo que sale: solo canales con sonido que van en la mezcla y no están silenciados."""
+        live = self.live_inputs()
         for inp in self.inputs:
             if not inp.has_audio:
                 continue
-            goes_out = (not inp.is_video) or inp is self.program
+            goes_out = (not inp.is_video) or any(inp is i for i in live)
             want = self.master_listen and goes_out and not inp.source.muted
             try:
                 if bool(inp.source.monitoring_enabled) != want:

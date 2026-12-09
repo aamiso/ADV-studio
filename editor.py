@@ -46,10 +46,8 @@ class PreviewEditor:
         return (self.e.W / vp[2]) if vp else 1.0
 
     def _rect(self):
-        inp = self.e.preview
-        if inp is None or not inp.is_video:
-            return None
-        return self.e.content_rect(inp)
+        t = self.e.edit_target()
+        return self.e.content_rect(t) if t is not None else None
 
     # -- marco ---------------------------------------------------------
     def refresh(self) -> None:
@@ -90,10 +88,17 @@ class PreviewEditor:
     def on_press(self, px: float, py: float) -> None:
         rect = self._rect()
         pos = self._to_canvas(px, py)
-        if rect is None or pos is None:
+        if pos is None:
             return
-        mode = self._hit(pos[0], pos[1], rect)
-        if mode:
+        mode = self._hit(pos[0], pos[1], rect) if rect else None
+        if not mode and self.e.pick_entry(*pos):  # en una escena, tocar una fuente la selecciona
+            rect = self._rect()
+            mode = self._hit(pos[0], pos[1], rect) if rect else None
+            self.refresh()
+            win = self.video.window()
+            if hasattr(win, "scenes_touched"):
+                win.scenes_touched(save=False)
+        if mode and rect:
             self.drag = (mode, rect, pos[0], pos[1])
 
     def on_release(self) -> None:
@@ -168,8 +173,8 @@ class PreviewEditor:
         self._apply((nl + nr) / 2, (nt + nb) / 2, nr - nl, nb - nt)
 
     def _apply(self, cx, cy, w, h) -> None:
-        inp = self.e.preview
-        if inp is None:
+        t = self.e.edit_target()
+        if t is None:
             return
-        self.e.set_free(inp, cx, cy, w, h)
+        self.e.set_free(t, cx, cy, w, h)
         self.refresh()

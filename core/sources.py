@@ -116,11 +116,12 @@ class SourcesMixin:
             props.release()
 
     def remove_input(self, inp: Input) -> None:
+        if self.input_is_live(inp):
+            raise RuntimeError("Ese input está en vivo. Cambia a otro antes de quitarlo.")
+        self._drop_from_scenes(inp)
         for n, ov in enumerate(self.overlays):
             if ov and ov["inp"] is inp:
                 self.clear_overlay(n)
-        if inp is self.program:
-            raise RuntimeError("Ese input está en vivo. Cambia a otro antes de quitarlo.")
         if inp is self.preview:
             self.set_preview(None)
         self._release_input(inp)
@@ -189,9 +190,11 @@ class SourcesMixin:
     def import_inputs(self, items: list[dict]) -> list[str]:
         """Recrea los inputs guardados. Devuelve los avisos de los que fallaron."""
         problems = []
-        for it in items:
+        self._import_map = {}
+        for n, it in enumerate(items):
             try:
                 inp = self.add_input(it["type"], it.get("name"), it.get("settings") or {})
+                self._import_map[n] = inp
                 if "volume" in it and self.cfg.get("schema", 1) >= 2:  # versiones viejas guardaron 0 por error
                     self.set_input_volume(inp, float(it["volume"]))
                 if it.get("muted"):
