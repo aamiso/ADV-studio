@@ -1,0 +1,120 @@
+"""Audio: volumen, silencio, escuchar, medidores y buses."""
+
+from __future__ import annotations
+
+from audio import AUDIO_BUSES
+from audio import LevelTap
+from audio import post_fader
+from core.types import Input
+import logging
+
+log = logging.getLogger("adv.engine")
+
+
+class MixerMixin:
+    def _attach_meter(self, inp: Input) -> None:
+        """Medidor propio (el que se muestra) y VolumeMeter de libobs (solo para comparar en el log)."""
+        from pylibobs import VolumeMeter
+
+        try:
+            inp.tap = LevelTap(inp.source)
+        except Exception:
+            log.exception("No se pudo medir el audio de %s", inp.name)
+        try:
+            inp.meter = VolumeMeter.create()
+            inp.meter.attach(inp.source)
+
+            def on_levels(mag, pk, ip, _i=inp):
+                _i.vm_calls += 1
+                _i.vm_db = max(pk[0], pk[1])
+
+            inp.meter.add_callback(on_levels)
+        except Exception:
+            log.exception("VolumeMeter de libobs no disponible para %s", inp.name)
+
+    # ------------------------------------------------------------------
+    # Audio: volumen de cada canal, master y lo que se escucha
+    # ------------------------------------------------------------------
+    def _apply_volume(self, inp: Input) -> None:
+        inp.gain = 0.0 if inp.source.muted else inp.vol * self.master_volume
+        inp.source.volume = inp.gain
+
+    def set_input_volume(self, inp: Input, v: float) -> None:
+        inp.vol = float(v)
+        self._apply_volume(inp)
+
+    def set_master_volume(self, v: float) -> None:
+        self.master_volume = float(v)
+        self.cfg["master_volume"] = self.master_volume
+        for inp in self.inputs:
+            if inp.has_audio:
+                self._apply_volume(inp)
+
+    def set_muted(self, inp: Input, on: bool) -> None:
+        inp.source.muted = bool(on)
+        self._apply_volume(inp)  # silenciar también baja el volumen a 0, así no se cuela por la transición
+        self.sync_monitoring()
+
+    def set_listen(self, on: bool) -> None:
+        self.master_listen = bool(on)
+        self.sync_monitoring()
+
+    def sync_monitoring(self) -> None:
+        """Lo que escuchas es lo que sale: solo canales con sonido que van en la mezcla y no están silenciados."""
+        for inp in self.inputs:
+            if not inp.has_audio:
+                continue
+            goes_out = (not inp.is_video) or inp is self.program
+            want = self.master_listen and goes_out and not inp.source.muted
+            try:
+                if bool(inp.source.monitoring_enabled) != want:
+                    inp.source.monitoring_enabled = want
+            except Exception:
+                log.exception("Monitoreo de %s", inp.name)
+
+    def poll_levels(self) -> None:
+        """Se llama una vez por ciclo de la interfaz: lee los medidores y calcula el nivel de cada canal."""
+        for inp in self.inputs:
+            if inp.tap is not None:
+                inp.level_db = post_fader(inp.tap.read(), inp.gain)
+        if self.master_tap is not None:
+            self._master_db = self.master_tap.tap.read()
+
+    def master_level_db(self) -> float:
+        """Nivel real de la mezcla que sale (lo que se graba y transmite)."""
+        return self._master_db
+
+    def audio_report(self) -> list[str]:
+        """Líneas de diagnóstico: qué entrega cada fuente y qué ve cada medidor."""
+        lines = []
+        for inp in self.inputs:
+            if not inp.has_audio:
+                continue
+            s = inp.source
+            try:
+                lines.append(
+                    f"AUDIO {inp.name}: tap={inp.tap.calls if inp.tap else '-'} llamadas, "
+                    f"layout={inp.tap.layout if inp.tap else '-'}, nivel={inp.level_db:.1f} dB | "
+                    f"libobs VolumeMeter={inp.vm_calls} llamadas, {inp.vm_db:.1f} dB, "
+                    f"canales={inp.meter.channel_count if inp.meter else '-'} | "
+                    f"volumen={s.volume:.2f} silenciado={s.muted} activa={s.active} "
+                    f"audio_activo={s.audio_active} mezclas={self.get_buses(inp):#x}")
+            except Exception as exc:  # noqa: BLE001
+                lines.append(f"AUDIO {inp.name}: no se pudo leer ({exc})")
+        if self.master_tap is not None:
+            lines.append(f"AUDIO master: {self.master_tap.tap.calls} llamadas, {self._master_db:.1f} dB")
+        return lines
+
+    # ---- buses (mezclas) de audio: base para el enrutado futuro
+    def get_buses(self, inp: Input) -> int:
+        from pylibobs._ffi import get_lib
+
+        return int(get_lib().obs_source_get_audio_mixers(inp.source._ptr))
+
+    def set_buses(self, inp: Input, mask: int) -> None:
+        """mask: bit 0 = pista 1 ... bit 5 = pista 6. La grabación y la transmisión usan la pista 1."""
+        from pylibobs._ffi import get_lib
+
+        mask &= (1 << AUDIO_BUSES) - 1
+        get_lib().obs_source_set_audio_mixers(inp.source._ptr, mask)
+        inp.buses = mask
