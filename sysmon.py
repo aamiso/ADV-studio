@@ -52,7 +52,9 @@ class Sampler:
         p.cb = ctypes.sizeof(PMC)
         k = ctypes.windll.kernel32
         k.GetCurrentProcess.restype = wintypes.HANDLE
-        ok = ctypes.windll.psapi.GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(p), p.cb)
+        f = ctypes.windll.psapi.GetProcessMemoryInfo
+        f.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]  # sin esto el HANDLE de 64 bits se corta
+        ok = f(k.GetCurrentProcess(), ctypes.byref(p), p.cb)
         return load, (p.ws / 1048576.0 if ok else None)
 
     def sample(self) -> dict:
@@ -62,7 +64,10 @@ class Sampler:
         cur = self._read_sys()
         if cur and self._sys:
             out["cpu_total"] = pct((cur[1] - self._sys[1]) - (cur[0] - self._sys[0]), cur[1] - self._sys[1])
-        out["ram_pct"], out["ram_app_mb"] = self._ram()
+        try:
+            out["ram_pct"], out["ram_app_mb"] = self._ram()
+        except Exception:  # el medidor nunca debe tumbar la interfaz
+            out["ram_pct"] = out["ram_app_mb"] = None
         self._t, self._p, self._sys = now, proc, cur
         return out
 
