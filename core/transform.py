@@ -48,9 +48,6 @@ class TransformMixin:
     def _apply_transform(self, inp) -> None:
         if inp.item is not None:
             self._place(inp.item, inp.transform)
-        for ov in self.overlays:
-            if ov and ov["inp"] is inp:
-                self._place(ov["item"], inp.transform)
 
     def set_free(self, inp, cx: float, cy: float, w: float, h: float) -> None:
         sw, sh = self._src_size(inp)

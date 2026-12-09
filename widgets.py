@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider
 
 log = logging.getLogger("adv.widgets")
 
-TILE_VIDEO_W, TILE_VIDEO_H = 168, 95
+TILE_VIDEO_W, TILE_VIDEO_H = 112, 63
 METER_W = 10
 
 

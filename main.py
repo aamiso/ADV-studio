@@ -40,7 +40,7 @@ sys.excepthook = _excepthook
 
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
                                QInputDialog, QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
@@ -49,6 +49,7 @@ import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
 from editor import PreviewEditor
+from overlay_dialog import OverlayDialog
 from scenes_dialog import ScenesDialog
 from icons import icon
 from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
@@ -175,18 +176,18 @@ class MainWindow(QMainWindow):
         head.addWidget(hint)
         right.addLayout(head)
 
-        self.tiles_row = QHBoxLayout()
+        self.tiles_row = QGridLayout()  # dos filas de inputs, se llenan de arriba abajo y luego a la derecha
         self.tiles_row.setContentsMargins(2, 2, 2, 2)
-        self.tiles_row.setSpacing(10)
+        self.tiles_row.setSpacing(8)
+        self._grid_cols = 0
         self.empty_hint = self._label("Esta escena está vacía. Usa «Agregar input» o el clic derecho en un input de otra escena.", "sub")
-        self.tiles_row.addWidget(self.empty_hint)
-        self.tiles_row.addStretch(1)
+        self.tiles_row.addWidget(self.empty_hint, 0, 0, 1, 6)
         holder = QWidget()
         holder.setLayout(self.tiles_row)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setFixedHeight(168)
+        scroll.setFixedHeight(226)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         right.addWidget(scroll)
         mid.addLayout(right, 1)
@@ -335,12 +336,12 @@ class MainWindow(QMainWindow):
         col.addLayout(row)
 
         col.addSpacing(10)
-        lab = QLabel("Capas")
+        lab = QLabel("Overlays")
         lab.setObjectName("sub")
         lab.setAlignment(Qt.AlignCenter)
         col.addWidget(lab)
-        orow = QHBoxLayout()
-        orow.setSpacing(4)
+        ogrid = QGridLayout()
+        ogrid.setSpacing(4)
         self.overlay_btns = []
         for n in range(N_OVERLAYS):
             b = QPushButton(str(n + 1))
@@ -348,13 +349,17 @@ class MainWindow(QMainWindow):
             b.setFocusPolicy(Qt.NoFocus)
             b.setFixedWidth(26)
             b.setStyleSheet("QPushButton { padding: 6px 0; }")
-            b.setToolTip(f"Capa {n + 1}: clic = mostrar/ocultar · clic derecho = elegir imagen")
+            b.setToolTip(f"Overlay {n + 1}: clic = mostrar/ocultar · clic derecho = elegir fuente y ajustes")
             b.setContextMenuPolicy(Qt.CustomContextMenu)
             b.clicked.connect(lambda _=False, n=n: self.on_overlay(n))
             b.customContextMenuRequested.connect(lambda _p, n=n: self.overlay_menu(n))
-            orow.addWidget(b)
+            ogrid.addWidget(b, n // 4, n % 4)
             self.overlay_btns.append(b)
-        col.addLayout(orow)
+        col.addLayout(ogrid)
+        self.overlay_info = QLabel("Ninguno activo")
+        self.overlay_info.setObjectName("sub")
+        self.overlay_info.setAlignment(Qt.AlignCenter)
+        col.addWidget(self.overlay_info)
 
         self.duration = QSpinBox()
         self.duration.setRange(100, 3000)
@@ -463,7 +468,7 @@ class MainWindow(QMainWindow):
             tile.configure.connect(self.configure_input)
             tile.menu_requested.connect(self.on_tile_menu)
             self.tiles[inp.uid] = tile
-            self.tiles_row.insertWidget(self.tiles_row.count() - 1, tile)
+            self.tiles_row.addWidget(tile, 0, 0)  # _layout_tiles lo coloca
             if tile.video is not None:
                 tile.video.create_display()
         if inp.has_audio:
@@ -473,6 +478,21 @@ class MainWindow(QMainWindow):
             self.strips[inp.uid] = strip
             self.mixer_row.insertWidget(self.mixer_row.count() - 1, strip)
         self.mixer_hint.setVisible(not self.strips)
+
+    def _layout_tiles(self, cur) -> None:
+        """Acomoda en dos filas solo los inputs de la escena elegida."""
+        e, g = self.engine, self.tiles_row
+        for i in reversed(range(g.count())):
+            g.takeAt(i)
+        for c in range(64):
+            g.setColumnStretch(c, 0)
+        shown = [i for i in e.inputs if i.uid in self.tiles and e.entry_for(cur, i) is not None]
+        for k, inp in enumerate(shown):
+            g.addWidget(self.tiles[inp.uid], k % 2, k // 2)
+        g.addWidget(self.empty_hint, 0, 0, 1, 6)
+        self._grid_cols = (len(shown) + 1) // 2
+        g.setColumnStretch(max(self._grid_cols, 6), 1)
+        g.setRowStretch(2, 1)
 
     def _renumber(self) -> None:
         videos = [i for i in self.engine.inputs if i.is_video]
@@ -488,6 +508,7 @@ class MainWindow(QMainWindow):
                 tile = self.tiles[inp.uid]
                 tile.setVisible(e.entry_for(cur, inp) is not None)  # solo los inputs de la escena elegida
                 tile.set_state("preview" if sel is not None and sel.inp is inp else "")
+        self._layout_tiles(cur)
         self.empty_hint.setVisible(cur is not None and not cur.entries)
         self.inputs_title.setText("Inputs" + (f"  ·  {cur.name}" if cur is not None else ""))
         self._fill_scene_list()
@@ -684,9 +705,9 @@ class MainWindow(QMainWindow):
                 sc_menu = menu.addMenu("Agregar a otra escena")
                 for s in others:
                     sc_menu.addAction(s.name, lambda s=s: self.add_to_scene(s, inp))
-            sub = menu.addMenu("Poner en una capa")
+            sub = menu.addMenu("Poner en un overlay")
             for n in range(N_OVERLAYS):
-                sub.addAction(f"Capa {n + 1}", lambda n=n: self.assign_overlay(n, inp))
+                sub.addAction(f"Overlay {n + 1}", lambda n=n: self.assign_overlay(n, inp))
         menu.addAction("Configurar…", lambda: self.configure_input(inp))
         menu.addAction("Filtros y efectos…", lambda: self.open_filters(inp))
         menu.addSeparator()
@@ -699,10 +720,12 @@ class MainWindow(QMainWindow):
             inp = self.engine.overlay_input(n)
             on = self.engine.overlay_on(n)
             b.setProperty("on", "true" if on else "false")
-            b.setToolTip(f"Capa {n + 1}: " + (inp.name if inp else "vacía")
-                         + " · clic = mostrar/ocultar · clic derecho = elegir")
+            b.setToolTip(f"Overlay {n + 1}: " + (inp.name if inp else "vacío")
+                         + (" (activo)" if on else "") + " · clic = mostrar/ocultar · clic derecho = ajustes")
             b.style().unpolish(b)
             b.style().polish(b)
+        act = [str(n + 1) for n in range(N_OVERLAYS) if self.engine.overlay_on(n)]
+        self.overlay_info.setText("Activos: " + ", ".join(act) if act else "Ninguno activo")
 
     @safe
     def assign_overlay(self, n: int, inp, show: bool = True) -> None:
@@ -714,13 +737,22 @@ class MainWindow(QMainWindow):
                                 for i in range(N_OVERLAYS)]
         self.save()
 
+    @safe
+    def overlay_settings(self, n: int) -> None:
+        dlg = OverlayDialog(self.engine, n, self)
+        if dlg.exec() == QDialog.Accepted:
+            dlg.apply()
+            self._refresh_overlays()
+            self.save()
+
     def overlay_menu(self, n: int) -> None:
         menu = QMenu(self)
         for inp in self.engine.inputs:
             if inp.is_video:
-                menu.addAction(inp.name, lambda inp=inp: self.assign_overlay(n, inp))
+                menu.addAction(inp.name, lambda inp=inp: self.assign_overlay(n, inp, show=False))
         menu.addSeparator()
-        menu.addAction("Vaciar esta capa", lambda: self.assign_overlay(n, None))
+        menu.addAction("Ajustes del overlay…", lambda: self.overlay_settings(n))
+        menu.addAction("Vaciar este overlay", lambda: self.assign_overlay(n, None))
         menu.exec(self.overlay_btns[n].mapToGlobal(QPoint(0, self.overlay_btns[n].height())))
 
     @safe
@@ -842,6 +874,7 @@ class MainWindow(QMainWindow):
             self.cfg["scenes"] = self.engine.export_scenes()
             self.cfg["overlays"] = [self.engine.overlay_input(i).name if self.engine.overlay_input(i) else None
                                     for i in range(N_OVERLAYS)]
+            self.cfg["overlay_cfg"] = self.engine.overlay_settings
             config.save(self.cfg, self.engine.export_inputs())
 
     def flash(self, text: str, error: bool = False) -> None:
@@ -850,6 +883,7 @@ class MainWindow(QMainWindow):
 
     def _tick(self) -> None:
         self.engine.poll_levels()
+        self.engine.poll_overlays()
         self._diag_t = getattr(self, "_diag_t", 0) + 1
         if self._diag_t % 50 == 1:  # cada 5 s al log, para encontrar fallas de audio
             for line in self.engine.audio_report():

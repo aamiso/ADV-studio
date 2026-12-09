@@ -179,14 +179,18 @@ class ScenesMixin:
             self.sync_monitoring()  # el audio de lo que se ve es lo que se escucha
 
     # -- qué hay en vivo, qué se edita ---------------------------------------
-    def live_inputs(self) -> list:
+    def program_inputs(self) -> list:
         p = self.program
         if isinstance(p, Composition):
             return [e.inp for e in p.entries if e.visible]
         return [p] if p is not None else []
 
+    def live_inputs(self) -> list:
+        """Todo lo que sale al aire: Program y los overlays activos (para escuchar su audio)."""
+        return self.program_inputs() + [ov["inp"] for ov in self.overlays if ov and ov["on"]]
+
     def input_is_live(self, inp) -> bool:
-        return any(i is inp for i in self.live_inputs())
+        return any(i is inp for i in self.program_inputs())
 
     def _drop_from_scenes(self, inp) -> None:
         for sc in self.scenes:

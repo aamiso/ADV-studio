@@ -38,8 +38,8 @@ TRANSITIONS = [
 TRANSITION_BY_KEY = {k: (n, i) for k, n, i in TRANSITIONS}
 
 MAX_AUDIO_INPUTS = 32  # canales de salida 1..32 (libobs tiene 64)
-N_OVERLAYS = 4
-OVERLAY_CHANNEL0 = 40  # canales de video 40..43 (encima del en vivo), lejos de los de audio
+N_OVERLAYS = 8
+OVERLAY_CHANNEL0 = 40  # canales de video 40..47 (encima del en vivo), lejos de los de audio
 
 
 def parse_resolution(text: str) -> tuple[int, int]:

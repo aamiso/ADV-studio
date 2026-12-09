@@ -16,7 +16,7 @@ class Structure(unittest.TestCase):
     def test_reexports(self):
         from engine import INPUT_TYPES, N_OVERLAYS, TRANSITIONS, Input, parse_resolution
         self.assertEqual(parse_resolution("1280x720"), (1280, 720))
-        self.assertTrue(INPUT_TYPES and TRANSITIONS and N_OVERLAYS == 4 and Input)
+        self.assertTrue(INPUT_TYPES and TRANSITIONS and N_OVERLAYS == 8 and Input)
 
 
 if __name__ == "__main__":

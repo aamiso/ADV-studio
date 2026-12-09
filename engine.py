@@ -24,7 +24,7 @@ from core.types import INPUT_TYPES, MAX_AUDIO_INPUTS, N_OVERLAYS, OVERLAY_CHANNE
 from core.scenes import Composition, ScenesMixin  # noqa: F401
 from core.sources import SourcesMixin
 from core.transform import TransformMixin
-from core.layers import LayersMixin
+from core.layers import LayersMixin, clean_overlay_settings
 from core.mixer import MixerMixin
 from core.transitions import TransitionsMixin
 from core.outputs import OutputsMixin
@@ -41,7 +41,8 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
         self._master_db = FLOOR_DB
         self.handles_ptr = None
         self._hitems = []
-        self.overlays = [None] * N_OVERLAYS  # cada una: dict(inp, scene, scene_src, item, on)
+        self.overlays = [None] * N_OVERLAYS  # cada uno: dict(inp, scene, scene_src, item, on, t)
+        self.overlay_settings = clean_overlay_settings(cfg.get("overlay_cfg"))
         self.obs = None
         self.W, self.H = parse_resolution(cfg.get("resolution", "1280x720"))
         self.fps = int(cfg.get("fps", 30))
@@ -176,6 +177,7 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
             except Exception:
                 pass
         self.program = self.preview = None
+        self.release_blank()
         for sc in list(self.scenes):
             try:
                 self.remove_scene(sc)
