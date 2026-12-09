@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import config  # noqa: E402
+import sysmon  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
@@ -124,6 +125,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(860, 600)
         self._build_ui()
 
+        self._sampler = sysmon.Sampler()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         QTimer.singleShot(150, self._start_engine)
@@ -222,6 +224,9 @@ class MainWindow(QMainWindow):
         h.addWidget(self.stream_btn)
         h.addSpacing(12)
         h.addWidget(self.status, 1)
+        self.perf = QLabel("")
+        self.perf.setObjectName("sub")
+        h.addWidget(self.perf)
         h.addWidget(self.info)
         h.addWidget(settings_btn)
         root.addWidget(bar)
@@ -518,8 +523,8 @@ class MainWindow(QMainWindow):
         self._fill_scene_list()
         if hasattr(self, "editor"):
             self.editor.refresh()
-        self.preview_player.set_input(e.preview)
-        self.program_player.set_input(e.program)
+        self.preview_player.set_input(e.media_input(e.preview))
+        self.program_player.set_input(e.media_input(e.program))
         self.preview_title.setText("VISTA PREVIA" + (f"  ·  {e.preview.name}" if e.preview else ""))
         self.program_title.setText("EN VIVO" + (f"  ·  {e.program.name}" if e.program else ""))
 
@@ -935,6 +940,8 @@ class MainWindow(QMainWindow):
             self.master.update_level()
         self.preview_player.refresh()
         self.program_player.refresh()
+        if self._diag_t % 10 == 0:  # una vez por segundo
+            self.perf.setText(sysmon.label(self._sampler.sample(), *self.engine.perf_stats()))
         e = self.engine
         parts = []
         if e.recording:

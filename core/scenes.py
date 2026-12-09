@@ -214,6 +214,15 @@ class ScenesMixin:
             self._set_program_direct(self.scenes[0])
         self.set_preview(self.scenes[1] if len(self.scenes) > 1 else self.scenes[0])
 
+    def media_input(self, obj):
+        """El video con línea de tiempo de una escena (el elegido, o el primero visible); si es un input, él mismo."""
+        if not isinstance(obj, Composition):
+            return obj
+        sel = self.selected_entry
+        if sel in obj.entries and sel.inp.type_key == "video":
+            return sel.inp
+        return next((e.inp for e in obj.entries if e.visible and e.inp.type_key == "video"), None)
+
     def edit_target(self):
         """Lo que se puede mover y estirar en la Vista previa (un Input, o un elemento de una escena)."""
         p = self.preview

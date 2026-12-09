@@ -151,6 +151,16 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
             TRANSITION_BY_KEY[tid] = (name, tid)
         log.info("Tipos de input extra: %d", len(extra))
 
+    def perf_stats(self) -> tuple[float | None, float | None]:
+        """(fotogramas por segundo del motor, ms que tarda en dibujar cada uno)"""
+        try:
+            from pylibobs._ffi import get_lib
+
+            lib = get_lib()
+            return float(lib.obs_get_active_fps()), lib.obs_get_average_frame_time_ns() / 1e6
+        except Exception:
+            return None, None
+
     def shutdown(self) -> None:
         if self.master_tap is not None:
             try:
