@@ -38,6 +38,8 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
         self.master_volume = float(cfg.get("master_volume", 1.0))
         self.master_listen = False
         self.master_tap = None
+        self.bus_taps: dict[int, MasterTap] = {}  # medidores de las mezclas A (1) y B (2)
+        self._bus_db: dict[int, float] = {}
         self._master_db = FLOOR_DB
         self.handles_ptr = None
         self._hitems = []
@@ -64,7 +66,7 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
         self._active_t = None
 
         self._venc = None
-        self._aenc = None
+        self._aencs: dict[int, object] = {}  # un encoder de audio por mezcla usada
         self.rec_output = None
         self.rec_path: Path | None = None
         self.rec_started = 0.0
@@ -108,6 +110,11 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
             self.master_tap = MasterTap(0)
         except Exception:
             log.exception("No se pudo medir la mezcla final")
+        for b in (1, 2):
+            try:
+                self.bus_taps[b] = MasterTap(b)
+            except Exception:
+                log.exception("No se pudo medir el bus %d", b)
         self._register_extra_types()
         self._make_handles()
         self._use_transition("fade" if self._transition_ok("fade") else "cut")
@@ -151,6 +158,12 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
             except Exception:
                 log.exception("Error al soltar el medidor master")
             self.master_tap = None
+        for tap in self.bus_taps.values():
+            try:
+                tap.detach()
+            except Exception:
+                log.exception("Error al soltar el medidor de un bus")
+        self.bus_taps.clear()
         for fn in (self.stop_recording, self.stop_stream):
             try:
                 fn()

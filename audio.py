@@ -14,6 +14,18 @@ log = logging.getLogger("adv.audio")
 
 FLOOR_DB = -100.0
 AUDIO_BUSES = 6  # libobs tiene 6 mezclas (pistas) de audio
+BUS_NAMES = ("M", "A", "B")  # las tres que usa la app: mezcla 1 (Master), 2 (A) y 3 (B)
+ROUTE_DEFAULT = 0b001        # cada fuente nueva va solo al Master
+
+
+def set_route(mask: int, bus: int, on: bool) -> int:
+    """Enciende o apaga un bus en la máscara de mezclas de una fuente."""
+    return (mask | (1 << bus)) if on else (mask & ~(1 << bus))
+
+
+def monitor_wants(any_solo: bool, solo: bool, listen: bool, goes_out: bool, muted: bool) -> bool:
+    """¿Se oye este canal por los audífonos? Con algún Solo activo suena solo lo que tiene Solo."""
+    return solo if any_solo else (listen and goes_out and not muted)
 
 
 def peak_of(samples) -> float:

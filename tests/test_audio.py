@@ -31,5 +31,22 @@ class AudioMath(unittest.TestCase):
         self.assertEqual(t.calls, 3)
 
 
+class Routing(unittest.TestCase):
+    def test_set_route(self):
+        from audio import ROUTE_DEFAULT, set_route
+        self.assertEqual(ROUTE_DEFAULT, 1)
+        self.assertEqual(set_route(1, 1, True), 0b011)
+        self.assertEqual(set_route(0b111, 0, False), 0b110)
+        self.assertEqual(set_route(0b010, 1, True), 0b010)
+
+    def test_solo_overrides_listen(self):
+        from audio import monitor_wants
+        self.assertTrue(monitor_wants(True, True, False, False, True))     # solo se oye aunque no salga
+        self.assertFalse(monitor_wants(True, False, True, True, False))    # con solo activo, lo demás calla
+        self.assertTrue(monitor_wants(False, False, True, True, False))    # sin solo: manda "Escuchar"
+        self.assertFalse(monitor_wants(False, False, True, True, True))    # silenciado no se oye
+        self.assertFalse(monitor_wants(False, False, False, True, False))
+
+
 if __name__ == "__main__":
     unittest.main()

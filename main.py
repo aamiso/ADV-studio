@@ -52,7 +52,7 @@ from editor import PreviewEditor
 from overlay_dialog import OverlayDialog
 from scenes_dialog import ScenesDialog
 from icons import icon
-from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
+from widgets import AudioStrip, BusStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
 
 def safe(fn):
@@ -410,6 +410,9 @@ class MainWindow(QMainWindow):
             box.set_ratio(e.W / e.H)
         self.master = MasterStrip(e, self.colors)
         self.mixer_split.addWidget(self.master)
+        self.bus_strips = [BusStrip(e, b, self.colors) for b in (1, 2)]
+        for bs in self.bus_strips:
+            self.mixer_split.addWidget(bs)
         self._fill_effect_menu()
 
         problems = e.import_inputs(self.saved_inputs)
@@ -894,6 +897,8 @@ class MainWindow(QMainWindow):
             strip.update_level()
         if self.master is not None:
             self.master.update_level()
+        for bs in self.bus_strips:
+            bs.update_level()
         self.preview_player.refresh()
         self.program_player.refresh()
         e = self.engine

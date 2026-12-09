@@ -12,7 +12,7 @@ log = logging.getLogger("adv.engine")
 class OutputsMixin:
     def _ensure_encoders(self) -> None:
         """Un solo encoder compartido por grabación y transmisión (menos CPU)."""
-        from pylibobs import AudioEncoder, VideoEncoder, enum_encoder_types
+        from pylibobs import VideoEncoder, enum_encoder_types
 
         if self._venc is not None:
             return
@@ -25,18 +25,28 @@ class OutputsMixin:
             "preset": "veryfast",
             "profile": "high",
         })
-        self._aenc = AudioEncoder.create("ffmpeg_aac", "adv_audio",
-                                         {"bitrate": int(self.cfg.get("audio_bitrate", 160))})
+
+    def _audio_encoder(self, bus: int):
+        """Encoder de audio de una mezcla (0 = Master, 1 = A, 2 = B). Si grabación y transmisión usan la
+        misma mezcla comparten encoder; si usan distinta, cada una lleva la suya."""
+        from pylibobs import AudioEncoder
+
+        bus = bus if bus in (0, 1, 2) else 0
+        if bus not in self._aencs:
+            self._aencs[bus] = AudioEncoder.create("ffmpeg_aac", f"adv_audio_{bus}",
+                                                   {"bitrate": int(self.cfg.get("audio_bitrate", 160))}, mixer_idx=bus)
+        return self._aencs[bus]
 
     def _release_encoders_if_idle(self) -> None:
         if self.rec_output is None and self.stream_output is None:
-            for enc in (self._venc, self._aenc):
+            for enc in (self._venc, *self._aencs.values()):
                 try:
                     if enc is not None:
                         enc.release()
                 except Exception:
                     pass
-            self._venc = self._aenc = None
+            self._venc = None
+            self._aencs = {}
 
     def start_recording(self) -> Path:
         from pylibobs import Output
@@ -51,7 +61,7 @@ class OutputsMixin:
         out = Output.create(out_id, "adv_rec", {"path": str(path)})
         try:
             out.set_video_encoder(self._venc)
-            out.set_audio_encoder(self._aenc)
+            out.set_audio_encoder(self._audio_encoder(int(self.cfg.get("rec_bus", 0))))
             if not out.start():
                 raise RuntimeError(out.last_error or "No se pudo iniciar la grabación.")
         except Exception:
@@ -97,7 +107,7 @@ class OutputsMixin:
         out = Output.create(out_id, "adv_stream", {})
         try:
             out.set_video_encoder(self._venc)
-            out.set_audio_encoder(self._aenc)
+            out.set_audio_encoder(self._audio_encoder(int(self.cfg.get("stream_bus", 0))))
             out.set_service(service)
             out.set_reconnect_settings(retry_count=20, retry_sec=10)
             if not out.start():

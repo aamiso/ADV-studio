@@ -70,7 +70,8 @@ class Input:
         self.vm_calls = 0
         self.vm_db = FLOOR_DB
         self.gain = 1.0            # volumen efectivo (canal x master, 0 si está silenciado)
-        self.buses = None          # máscara de mezclas de audio; None = lo que trae libobs por defecto
+        self.buses = None          # máscara de mezclas de audio (bit 0 = Master, 1 = A, 2 = B)
+        self.solo = False
         self.channel: int | None = None
         self.level_db = FLOOR_DB   # nivel después del volumen, lo actualiza poll_levels()
 

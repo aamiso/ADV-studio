@@ -413,15 +413,15 @@ class FiltersDialog(QDialog):
         self.resize(760, 520)
         lib = get_lib()
         want = 2 if (lib.obs_get_source_output_flags(source.id.encode()) & 1) == 0 else 1  # 1 video, 2 audio
-        self.types = []
-        for fid in enum_filter_types():
+        by_name = {}
+        for fid in sorted(enum_filter_types()):
             try:
                 flags = lib.obs_get_source_output_flags(fid.encode())
             except Exception:
                 continue
-            if flags & want:
-                self.types.append((get_source_display_name(fid) or fid, fid))
-        self.types.sort()
+            if flags & want and not flags & 256:  # 256 = filtro obsoleto (OBS tampoco lo muestra)
+                by_name[get_source_display_name(fid) or fid] = fid  # mismo nombre: gana la versión más nueva (_v2)
+        self.types = sorted(by_name.items())
         self.filters = []
         self.form = None
         self.cur = None
@@ -609,6 +609,13 @@ class SettingsDialog(QDialog):
         f1.addRow("Fotogramas", self.fps)
         f1.addRow("Calidad de video", self.vbr)
         f1.addRow("Calidad de audio", self.abr)
+        self.stream_bus, self.rec_bus = QComboBox(), QComboBox()
+        for box, key in ((self.stream_bus, "stream_bus"), (self.rec_bus, "rec_bus")):
+            for bus, label in enumerate(("Master (M)", "Bus A", "Bus B")):
+                box.addItem(label, bus)
+            box.setCurrentIndex(max(box.findData(int(cfg.get(key, 0))), 0))
+        f1.addRow("Audio de la transmisión", self.stream_bus)
+        f1.addRow("Audio de la grabación", self.rec_bus)
         note = QLabel("La resolución y los fotogramas se aplican la próxima vez que abras el programa.")
         note.setObjectName("sub")
         note.setWordWrap(True)
@@ -671,6 +678,8 @@ class SettingsDialog(QDialog):
             "fps": self.fps.currentData(),
             "video_bitrate": self.vbr.value(),
             "audio_bitrate": self.abr.currentData(),
+            "stream_bus": self.stream_bus.currentData(),
+            "rec_bus": self.rec_bus.currentData(),
             "stream_preset": self.preset.currentText(),
             "stream_url": self.url.text().strip(),
             "stream_key": self.key.text().strip(),

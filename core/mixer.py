@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from audio import AUDIO_BUSES
-from audio import LevelTap
+from audio import AUDIO_BUSES, ROUTE_DEFAULT, monitor_wants, set_route
+from audio import FLOOR_DB, LevelTap
 from audio import post_fader
 from core.types import Input
 import logging
@@ -16,6 +16,10 @@ class MixerMixin:
         """Medidor propio (el que se muestra) y VolumeMeter de libobs (solo para comparar en el log)."""
         from pylibobs import VolumeMeter
 
+        try:
+            self.set_buses(inp, ROUTE_DEFAULT)
+        except Exception:
+            log.exception("No se pudo asignar la mezcla de %s", inp.name)
         try:
             inp.tap = LevelTap(inp.source)
         except Exception:
@@ -55,6 +59,19 @@ class MixerMixin:
         self._apply_volume(inp)  # silenciar también baja el volumen a 0, así no se cuela por la transición
         self.sync_monitoring()
 
+    def set_solo(self, inp: Input, on: bool) -> None:
+        """Solo: oír solo este canal por los audífonos. No cambia lo que se graba ni se transmite."""
+        inp.solo = bool(on)
+        self.sync_monitoring()
+
+    def set_route(self, inp: Input, bus: int, on: bool) -> None:
+        """Manda (o quita) este canal a un bus: 0 = Master, 1 = A, 2 = B."""
+        cur = inp.buses if inp.buses is not None else self.get_buses(inp)
+        self.set_buses(inp, set_route(cur, bus, on))
+
+    def bus_level_db(self, bus: int) -> float:
+        return self._master_db if bus == 0 else self._bus_db.get(bus, FLOOR_DB)
+
     def set_listen(self, on: bool) -> None:
         self.master_listen = bool(on)
         self.sync_monitoring()
@@ -62,11 +79,12 @@ class MixerMixin:
     def sync_monitoring(self) -> None:
         """Lo que escuchas es lo que sale: solo canales con sonido que van en la mezcla y no están silenciados."""
         live = self.live_inputs()
+        any_solo = any(i.solo for i in self.inputs if i.has_audio)
         for inp in self.inputs:
             if not inp.has_audio:
                 continue
             goes_out = (not inp.is_video) or any(inp is i for i in live)
-            want = self.master_listen and goes_out and not inp.source.muted
+            want = monitor_wants(any_solo, inp.solo, self.master_listen, goes_out, bool(inp.source.muted))
             try:
                 if bool(inp.source.monitoring_enabled) != want:
                     inp.source.monitoring_enabled = want
@@ -80,6 +98,8 @@ class MixerMixin:
                 inp.level_db = post_fader(inp.tap.read(), inp.gain)
         if self.master_tap is not None:
             self._master_db = self.master_tap.tap.read()
+        for b, tap in self.bus_taps.items():
+            self._bus_db[b] = tap.tap.read()
 
     def master_level_db(self) -> float:
         """Nivel real de la mezcla que sale (lo que se graba y transmite)."""
