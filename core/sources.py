@@ -184,7 +184,7 @@ class SourcesMixin:
                 log.exception("No se pudieron guardar los filtros de %s", inp.name)
             out.append(dict(type=inp.type_key, name=inp.name, settings=settings, filters=filters,
                             volume=float(inp.vol), muted=bool(inp.source.muted),
-                            buses=inp.buses if inp.has_audio else None,
+                            buses=inp.buses if inp.has_audio else None, mono=inp.mono,
                             transform=dict(inp.transform)))
         return out
 
@@ -200,6 +200,8 @@ class SourcesMixin:
                     self.set_input_volume(inp, float(it["volume"]))
                 if it.get("muted"):
                     self.set_muted(inp, True)
+                if inp.has_audio and it.get("mono"):
+                    self.set_mono(inp, True)
                 if inp.has_audio and isinstance(it.get("buses"), int):
                     self.set_buses(inp, it["buses"])
                 for fd in it.get("filters") or []:

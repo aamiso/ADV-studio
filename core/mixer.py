@@ -59,6 +59,15 @@ class MixerMixin:
         self._apply_volume(inp)  # silenciar también baja el volumen a 0, así no se cuela por la transición
         self.sync_monitoring()
 
+    def set_mono(self, inp: Input, on: bool) -> None:
+        """Mezcla izquierdo y derecho en uno solo: suena igual en los dos oídos."""
+        from pylibobs._ffi import get_lib
+
+        lib, p = get_lib(), inp.source._ptr
+        flags = int(lib.obs_source_get_flags(p))
+        lib.obs_source_set_flags(p, (flags | 2) if on else (flags & ~2))  # 2 = OBS_SOURCE_FLAG_FORCE_MONO
+        inp.mono = bool(on)
+
     def set_solo(self, inp: Input, on: bool) -> None:
         """Solo: oír solo este canal por los audífonos. No cambia lo que se graba ni se transmite."""
         inp.solo = bool(on)

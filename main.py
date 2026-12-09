@@ -730,6 +730,11 @@ class MainWindow(QMainWindow):
     @safe
     def on_tile_menu(self, inp, pos) -> None:
         menu = QMenu(self)
+        if inp.has_audio:
+            act = menu.addAction("Audio en mono (igual en los dos oídos)")
+            act.setCheckable(True)
+            act.setChecked(inp.mono)
+            act.toggled.connect(lambda on: self.engine.set_mono(inp, on))
         if inp.is_video:
             cur = self.current_scene()
             if cur is not None and self.engine.entry_for(cur, inp):
