@@ -50,6 +50,9 @@ class TestEngine(Engine):
     def _src_size(self, inp):
         return 1920, 1080
 
+    def _set_program_direct(self, inp):
+        self.program = inp
+
     def sync_monitoring(self):
         self.synced = True
 
@@ -145,6 +148,27 @@ class Scenes(unittest.TestCase):
         self.assertEqual(s.name, "Culto")
         self.assertEqual([x.name for x in s.entries], ["C", "A"])
         self.assertTrue(s.entries[0].locked)
+
+
+class Default(unittest.TestCase):
+    def test_each_video_input_becomes_a_scene(self):
+        e = make()
+        e.ensure_default_scene()
+        self.assertEqual([s.name for s in e.scenes], ["A", "B", "C"])
+        self.assertIs(e.program, e.scenes[0])
+        self.assertIs(e.preview, e.scenes[1])
+        self.assertIs(e.entry_for(e.scenes[2], e.inputs[2]).inp, e.inputs[2])
+        self.assertIsNone(e.entry_for(e.scenes[2], e.inputs[0]))
+
+    def test_empty_project_gets_one_scene_and_delete_keeps_preview_valid(self):
+        e = TestEngine({})
+        e.inputs = []
+        e.ensure_default_scene()
+        self.assertEqual(len(e.scenes), 1)
+        s2 = e.new_scene()
+        e.preview = s2
+        e.remove_scene(s2)
+        self.assertIs(e.preview, e.program)
 
 
 if __name__ == "__main__":

@@ -150,8 +150,9 @@ class ScenesDialog(QDialog):
         sc = self.scene()
         if sc is None:
             return
-        if sc is self.e.program:
-            QMessageBox.information(self, "No se puede eliminar", "Esa escena está en vivo. Cambia a otra antes.")
+        if sc is self.e.program or len(self.e.scenes) < 2:
+            QMessageBox.information(self, "No se puede eliminar",
+                                    "Esa escena está en vivo, o es la única. Cambia a otra o crea otra antes.")
             return
         if QMessageBox.question(self, "Eliminar escena", f"¿Eliminar «{sc.name}»? Las fuentes no se borran.") != QMessageBox.Yes:
             return

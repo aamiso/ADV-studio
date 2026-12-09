@@ -41,13 +41,13 @@ sys.excepthook = _excepthook
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,  # noqa: E402
-                               QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                               QInputDialog, QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import config  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
-from engine import N_OVERLAYS, Engine  # noqa: E402
+from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
 from editor import PreviewEditor
 from scenes_dialog import ScenesDialog
 from icons import icon
@@ -162,17 +162,24 @@ class MainWindow(QMainWindow):
         bl.addLayout(top, 1)
 
         # --- Inputs -------------------------------------------------------
+        mid = QHBoxLayout()
+        mid.setSpacing(10)
+        mid.addWidget(self._scene_panel())
+        right = QVBoxLayout()
         head = QHBoxLayout()
-        head.addWidget(self._label("Inputs", "panelTitle"))
+        self.inputs_title = self._label("Inputs", "panelTitle")
+        head.addWidget(self.inputs_title)
         head.addStretch(1)
         hint = self._label("Clic: a vista previa · Espacio: transición · Enter: corte · 1 a 9: elegir input",
                            "sub")
         head.addWidget(hint)
-        bl.addLayout(head)
+        right.addLayout(head)
 
         self.tiles_row = QHBoxLayout()
         self.tiles_row.setContentsMargins(2, 2, 2, 2)
         self.tiles_row.setSpacing(10)
+        self.empty_hint = self._label("Esta escena está vacía. Usa «Agregar input» o el clic derecho en un input de otra escena.", "sub")
+        self.tiles_row.addWidget(self.empty_hint)
         self.tiles_row.addStretch(1)
         holder = QWidget()
         holder.setLayout(self.tiles_row)
@@ -181,7 +188,9 @@ class MainWindow(QMainWindow):
         scroll.setWidget(holder)
         scroll.setFixedHeight(168)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        bl.addWidget(scroll)
+        right.addWidget(scroll)
+        mid.addLayout(right, 1)
+        bl.addLayout(mid)
 
         # --- Barra de abajo -------------------------------------------------
         bar = QFrame()
@@ -190,7 +199,6 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(14, 8, 14, 8)
         h.setSpacing(8)
         self.add_btn = self._button("Agregar input", self.on_add_input)
-        self.scenes_btn = self._button("Escenas", lambda *_: self.open_scenes())
         self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
         self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
         self.status = QLabel("Iniciando el motor…")
@@ -206,7 +214,6 @@ class MainWindow(QMainWindow):
         settings_btn.setFocusPolicy(Qt.NoFocus)
         settings_btn.clicked.connect(self.on_settings)
         h.addWidget(self.add_btn)
-        h.addWidget(self.scenes_btn)
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
         h.addSpacing(12)
@@ -409,8 +416,7 @@ class MainWindow(QMainWindow):
                     if inp.name == name and inp.is_video:
                         e.set_overlay(n, inp)
         e.import_scenes(self.cfg.get("scenes"))
-        for sc in e.scenes:
-            self._add_scene_tile(sc)
+        e.ensure_default_scene()
         self._refresh_overlays()
         self._refresh()
         if problems:
@@ -475,10 +481,16 @@ class MainWindow(QMainWindow):
 
     def _refresh(self) -> None:
         e = self.engine
-        for inp in list(e.inputs) + list(e.scenes):
+        cur = self.current_scene()
+        sel = e.selected_entry if cur is not None and e.selected_entry in cur.entries else None
+        for inp in e.inputs:
             if inp.uid in self.tiles:
-                state = "program" if inp is e.program else "preview" if inp is e.preview else ""
-                self.tiles[inp.uid].set_state(state)
+                tile = self.tiles[inp.uid]
+                tile.setVisible(e.entry_for(cur, inp) is not None)  # solo los inputs de la escena elegida
+                tile.set_state("preview" if sel is not None and sel.inp is inp else "")
+        self.empty_hint.setVisible(cur is not None and not cur.entries)
+        self.inputs_title.setText("Inputs" + (f"  ·  {cur.name}" if cur is not None else ""))
+        self._fill_scene_list()
         if hasattr(self, "editor"):
             self.editor.refresh()
         self.preview_player.set_input(e.preview)
@@ -495,6 +507,8 @@ class MainWindow(QMainWindow):
             return
         inp = self.engine.add_input(dlg.type_key, dlg.name)
         self._add_tile(inp)
+        if inp.is_video and self.current_scene() is not None:
+            self.engine.scene_add(self.current_scene(), inp)
         self._refresh()
         self.configure_input(inp)  # igual que en OBS: se abre la configuración del input nuevo
         self.save()
@@ -502,33 +516,71 @@ class MainWindow(QMainWindow):
     # ==================================================================
     # Escenas
     # ==================================================================
-    def _add_scene_tile(self, sc) -> None:
-        tile = InputTile(sc, "Esc", self.engine, self.colors)
-        tile.selected.connect(self.on_select_input)
-        tile.configure.connect(lambda s: self.open_scenes(s))
-        tile.menu_requested.connect(self.on_scene_menu)
-        self.tiles[sc.uid] = tile
-        self.tiles_row.insertWidget(self.tiles_row.count() - 1, tile)
-        tile.video.create_display()
+    def current_scene(self):
+        p = self.engine.preview
+        return p if isinstance(p, Composition) else None
+
+    def _scene_panel(self) -> QWidget:
+        panel = QFrame()
+        panel.setObjectName("tile")
+        panel.setFixedWidth(176)
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(8, 6, 8, 8)
+        lay.setSpacing(6)
+        lay.addWidget(self._label("Escenas", "panelTitle"))
+        self.scene_list = QListWidget()
+        self.scene_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.scene_list.itemClicked.connect(lambda it: self.on_select_input(self.engine.scenes[self.scene_list.row(it)]))
+        self.scene_list.customContextMenuRequested.connect(self._scene_menu_at)
+        lay.addWidget(self.scene_list, 1)
+        row = QHBoxLayout()
+        row.addWidget(self._button("Nueva", self.on_new_scene))
+        row.addWidget(self._button("Capas", lambda *_: self.open_scenes(self.current_scene())))
+        lay.addLayout(row)
+        return panel
+
+    def _fill_scene_list(self) -> None:
+        e = self.engine
+        self.scene_list.blockSignals(True)
+        self.scene_list.clear()
+        for sc in e.scenes:
+            self.scene_list.addItem(sc.name + ("   (en vivo)" if sc is e.program else ""))
+        if self.current_scene() in e.scenes:
+            self.scene_list.setCurrentRow(e.scenes.index(self.current_scene()))
+        self.scene_list.blockSignals(False)
+
+    def _scene_menu_at(self, pos) -> None:
+        it = self.scene_list.itemAt(pos)
+        if it is not None:
+            self.on_scene_menu(self.engine.scenes[self.scene_list.row(it)], self.scene_list.mapToGlobal(pos))
+
+    @safe
+    def on_new_scene(self, *_) -> None:
+        if self._engine_ok:
+            self.on_select_input(self.engine.new_scene())
+            self.save()
+
+    @safe
+    def remove_from_scene(self, sc, inp) -> None:
+        en = self.engine.entry_for(sc, inp)
+        if en is not None:
+            self.engine.scene_remove(sc, en)
+            self.scenes_touched()
+
+    @safe
+    def add_to_scene(self, sc, inp) -> None:
+        self.engine.scene_add(sc, inp)
+        self.scenes_touched()
 
     # Los usa la ventana de escenas para avisar de sus cambios
     def scene_added(self, sc) -> None:
-        self._add_scene_tile(sc)
         self._refresh()
         self.save()
 
     def scene_removing(self, sc) -> None:
-        tile = self.tiles.pop(sc.uid, None)
-        if tile is not None:
-            tile.shutdown()
-            self.tiles_row.removeWidget(tile)
-            tile.deleteLater()
+        pass  # la escena no tiene mosaico propio; la lista se rehace en _refresh
 
     def scenes_touched(self, save: bool = True, structure: bool = False) -> None:
-        if structure:
-            for sc in self.engine.scenes:
-                if sc.uid in self.tiles:
-                    self.tiles[sc.uid].set_name(sc.name)
         self._refresh()
         if save:
             self.save()
@@ -547,15 +599,40 @@ class MainWindow(QMainWindow):
         dlg.raise_()
 
     @safe
+    def rename_scene(self, sc) -> None:
+        name, ok = QInputDialog.getText(self, "Renombrar escena", "Nombre:", text=sc.name)
+        if ok and name.strip():
+            self.engine.rename_scene(sc, name)
+            self.scenes_touched(structure=True)
+
+    @safe
+    def delete_scene(self, sc) -> None:
+        e = self.engine
+        if sc is e.program or len(e.scenes) < 2:
+            QMessageBox.information(self, "No se puede eliminar",
+                                    "Esa escena está en vivo, o es la única. Cambia a otra o crea otra antes.")
+            return
+        if QMessageBox.question(self, "Eliminar escena", f"¿Eliminar «{sc.name}»? Los inputs no se borran.") != QMessageBox.Yes:
+            return
+        e.remove_scene(sc)
+        if getattr(self, "scenes_dlg", None) is not None:
+            self.scenes_dlg.refresh()
+        self.scenes_touched(structure=True)
+
+    @safe
     def on_scene_menu(self, sc, pos) -> None:
         menu = QMenu(self)
         menu.addAction("Enviar a vista previa", lambda: self.on_select_input(sc))
-        menu.addAction("Editar escena…", lambda: self.open_scenes(sc))
+        menu.addAction("Capas de esta escena…", lambda: self.open_scenes(sc))
+        menu.addAction("Renombrar…", lambda: self.rename_scene(sc))
+        menu.addAction("Duplicar", lambda: self.scene_added(self.engine.duplicate_scene(sc)))
+        menu.addAction("Eliminar", lambda: self.delete_scene(sc))
         menu.exec(pos)
 
     @safe
     def configure_input(self, inp) -> None:
-        dlg = InputConfigDialog(inp.source, inp.name, self, inp=inp, engine=self.engine)
+        target = self.engine.entry_for(self.current_scene(), inp) or inp  # mover/ajustar actúa sobre la escena elegida
+        dlg = InputConfigDialog(inp.source, inp.name, self, inp=target, engine=self.engine)
         if dlg.exec() == QDialog.Accepted:
             if dlg.name and dlg.name != inp.name:
                 self.engine.rename_input(inp, dlg.name)
@@ -573,15 +650,25 @@ class MainWindow(QMainWindow):
 
     @safe
     def on_select_input(self, inp) -> None:
+        e = self.engine
+        if isinstance(inp, Composition):          # una escena: se ve en vista previa con todas sus fuentes
+            e.set_preview(inp)
+            e.selected_entry = None
+        elif inp.is_video:
+            en = e.entry_for(self.current_scene(), inp)
+            if en is not None:                     # un input de la escena: se elige para moverlo
+                e.selected_entry = en
+            else:
+                e.set_preview(inp)
         if inp.is_video:
-            self.engine.set_preview(inp)
             self._refresh()
             if inp is self.engine.program:
                 self.flash(f"«{inp.name}» está en vivo y también en vista previa")
 
     @safe
     def on_number_key(self, n: int) -> None:
-        videos = [i for i in self.engine.inputs if i.is_video]
+        cur = self.current_scene()
+        videos = [i for i in self.engine.inputs if i.is_video and self.engine.entry_for(cur, i)]
         if 1 <= n <= len(videos):
             self.on_select_input(videos[n - 1])
 
@@ -589,14 +676,21 @@ class MainWindow(QMainWindow):
     def on_tile_menu(self, inp, pos) -> None:
         menu = QMenu(self)
         if inp.is_video:
-            menu.addAction("Enviar a vista previa", lambda: self.on_select_input(inp))
+            cur = self.current_scene()
+            if cur is not None and self.engine.entry_for(cur, inp):
+                menu.addAction("Quitar de esta escena", lambda: self.remove_from_scene(cur, inp))
+            others = [s for s in self.engine.scenes if self.engine.entry_for(s, inp) is None]
+            if others:
+                sc_menu = menu.addMenu("Agregar a otra escena")
+                for s in others:
+                    sc_menu.addAction(s.name, lambda s=s: self.add_to_scene(s, inp))
             sub = menu.addMenu("Poner en una capa")
             for n in range(N_OVERLAYS):
                 sub.addAction(f"Capa {n + 1}", lambda n=n: self.assign_overlay(n, inp))
         menu.addAction("Configurar…", lambda: self.configure_input(inp))
         menu.addAction("Filtros y efectos…", lambda: self.open_filters(inp))
         menu.addSeparator()
-        menu.addAction("Quitar input", lambda: self.remove_input(inp))
+        menu.addAction("Quitar input (de todas las escenas)", lambda: self.remove_input(inp))
         menu.exec(pos)
 
     # -- capas (overlays) ---------------------------------------------------

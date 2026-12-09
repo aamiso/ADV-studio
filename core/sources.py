@@ -81,7 +81,7 @@ class SourcesMixin:
             self._apply_volume(inp)
         log.info("Input agregado: %s (%s)", name, kind)
 
-        if inp.is_video:
+        if inp.is_video and not self.scenes:  # con escenas, el input se agrega a la escena elegida
             if self.program is None:
                 self._set_program_direct(inp)
             elif self.preview is None:

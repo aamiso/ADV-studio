@@ -17,6 +17,8 @@ log = logging.getLogger("adv.engine")
 class SceneEntry:
     """Un elemento dentro de una escena (una fuente con su propia posición y tamaño)."""
 
+    is_video = True
+
     def __init__(self, inp, item, transform: dict) -> None:
         self.inp = inp
         self.item = item
@@ -104,7 +106,7 @@ class ScenesMixin:
         if sc is self.program:
             raise RuntimeError("Esa escena está en vivo. Cambia a otra antes de quitarla.")
         if sc is self.preview:
-            self.set_preview(None)
+            self.set_preview(self.program)  # la vista previa nunca queda en una escena borrada
         self.selected_entry = None
         for e in list(sc.entries):
             self._drop_entry(sc, e)
@@ -190,6 +192,23 @@ class ScenesMixin:
         for sc in self.scenes:
             for e in [e for e in sc.entries if e.inp is inp]:
                 self._drop_entry(sc, e)
+
+    def entry_for(self, sc, inp):
+        """El elemento de esa escena que usa ese input (o None)."""
+        return next((e for e in sc.entries if e.inp is inp), None) if sc is not None else None
+
+    def ensure_default_scene(self) -> None:
+        """Si no hay escenas guardadas, cada input de video pasa a ser su propia escena (como antes)."""
+        if not self.scenes:
+            videos = [i for i in self.inputs if i.is_video]
+            for inp in videos:
+                self.scene_add(self.new_scene(inp.name), inp)
+            if not videos:
+                self.new_scene()
+            self.selected_entry = None
+        if not isinstance(self.program, Composition):
+            self._set_program_direct(self.scenes[0])
+        self.set_preview(self.scenes[1] if len(self.scenes) > 1 else self.scenes[0])
 
     def edit_target(self):
         """Lo que se puede mover y estirar en la Vista previa (un Input, o un elemento de una escena)."""
