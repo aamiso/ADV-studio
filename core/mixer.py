@@ -39,6 +39,48 @@ class MixerMixin:
     # ------------------------------------------------------------------
     # Audio: volumen de cada canal, master y lo que se escucha
     # ------------------------------------------------------------------
+    def set_input_audio_enabled(self, inp: Input, enabled: bool) -> None:
+        """Activa o quita el canal de audio de un input de video sin eliminar su video."""
+        if not inp.is_video or not inp.has_audio:
+            raise RuntimeError("Solo se puede cambiar el audio de un input de video que tenga audio.")
+
+        enabled = bool(enabled)
+        if inp.audio_enabled == enabled:
+            return
+
+        if not enabled:
+            inp.audio_buses_saved = inp.buses if inp.buses is not None else self.get_buses(inp)
+            self.set_buses(inp, 0)
+            inp.audio_enabled = False
+            inp.solo = False
+            inp.gain = 0.0
+            inp.source.volume = 0.0
+            try:
+                inp.source.monitoring_enabled = False
+            except Exception:
+                log.exception("No se pudo desactivar el monitoreo de %s", inp.name)
+            if inp.tap is not None:
+                try:
+                    inp.tap.detach()
+                except Exception:
+                    log.exception("No se pudo liberar el medidor de %s", inp.name)
+                inp.tap = None
+            if inp.meter is not None:
+                try:
+                    inp.meter.release()
+                except Exception:
+                    log.exception("No se pudo liberar VolumeMeter de %s", inp.name)
+                inp.meter = None
+        else:
+            inp.audio_enabled = True
+            self._attach_meter(inp)
+            buses = inp.audio_buses_saved
+            self.set_buses(inp, buses if buses is not None else ROUTE_DEFAULT)
+            inp.audio_buses_saved = None
+            self._apply_volume(inp)
+
+        self.sync_monitoring()
+
     def _apply_volume(self, inp: Input) -> None:
         inp.gain = 0.0 if inp.source.muted else inp.vol * self.master_volume
         inp.source.volume = inp.gain
@@ -51,7 +93,7 @@ class MixerMixin:
         self.master_volume = float(v)
         self.cfg["master_volume"] = self.master_volume
         for inp in self.inputs:
-            if inp.has_audio:
+            if inp.audio_enabled:
                 self._apply_volume(inp)
 
     def set_muted(self, inp: Input, on: bool) -> None:
@@ -88,9 +130,9 @@ class MixerMixin:
     def sync_monitoring(self) -> None:
         """Lo que escuchas es lo que sale: solo canales con sonido que van en la mezcla y no están silenciados."""
         live = self.live_inputs()
-        any_solo = any(i.solo for i in self.inputs if i.has_audio)
+        any_solo = any(i.solo for i in self.inputs if i.audio_enabled)
         for inp in self.inputs:
-            if not inp.has_audio:
+            if not inp.audio_enabled:
                 continue
             goes_out = (not inp.is_video) or any(inp is i for i in live)
             want = monitor_wants(any_solo, inp.solo, self.master_listen, goes_out, bool(inp.source.muted))
@@ -118,7 +160,7 @@ class MixerMixin:
         """Líneas de diagnóstico: qué entrega cada fuente y qué ve cada medidor."""
         lines = []
         for inp in self.inputs:
-            if not inp.has_audio:
+            if not inp.audio_enabled:
                 continue
             s = inp.source
             try:
