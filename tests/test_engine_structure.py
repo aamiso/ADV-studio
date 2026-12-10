@@ -14,9 +14,12 @@ class Structure(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_reexports(self):
-        from engine import INPUT_TYPES, N_OVERLAYS, TRANSITIONS, Input, parse_resolution
+        from engine import Engine, INPUT_TYPES, N_OVERLAYS, TRANSITIONS, Input, parse_resolution
         self.assertEqual(parse_resolution("1280x720"), (1280, 720))
         self.assertTrue(INPUT_TYPES and TRANSITIONS and N_OVERLAYS == 8 and Input)
+        self.assertTrue(hasattr(Engine, "set_input_audio_enabled"))
+        inp = Input(1, "camera", "Cámara", object())
+        self.assertFalse(inp.audio_enabled)
 
 
 if __name__ == "__main__":
