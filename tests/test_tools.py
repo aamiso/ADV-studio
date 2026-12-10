@@ -253,3 +253,38 @@ class ToolInputTests(unittest.TestCase):
         self.assertTrue(Input(1, "text", "Biblia (texto)", None).tool)
         self.assertFalse(Input(2, "text", "Mi texto", None).tool)
         self.assertFalse(Input(3, "video", "Biblia (texto)", None).tool)
+
+
+class BibleFormatsTests(unittest.TestCase):
+    def _load(self, data):
+        import json, tempfile
+        from core.bible import load_bible
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "b.json"
+            f.write_text(json.dumps(data), encoding="utf-8")
+            return load_bible(str(f))
+
+    def test_66_books_with_sigla_only_get_spanish_names(self):
+        from core.bible import BOOKS, lookup, chapter_jump
+        data = [{"abbrev": f"x{i}", "chapters": [["a", "b"], ["c"]]} for i in range(66)]
+        data[42]["chapters"] = [["x"] * 15 + ["Porque de tal manera amó Dios al mundo"]]
+        b = self._load(data)
+        self.assertEqual(list(b), BOOKS)
+        self.assertEqual(lookup(b, "juan 1:16").text, "Porque de tal manera amó Dios al mundo")
+        self.assertEqual(lookup(b, "II Reyes 1:2").book, "2 Reyes")
+        self.assertEqual(lookup(b, "Isaías 1:1").book, "Isaías")
+        self.assertEqual(lookup(b, "Salmo 1:1").book, "Salmos")
+        p = chapter_jump(b, lookup(b, "Génesis 2:1"), 1)  # fin del libro: pasa a Éxodo 1:1
+        self.assertEqual((p.book, p.chapter, p.v1), ("Éxodo", 1, 1))
+        self.assertIsNone(chapter_jump(b, lookup(b, "Génesis 1:1"), -1))
+
+    def test_flat_verse_rows_and_scrollmapper(self):
+        rows = [{"book": "Juan", "chapter": 3, "verse": 16, "text": "hola"}]
+        self.assertEqual(self._load(rows)["Juan"][3][16], "hola")
+        sm = {"resultset": {"row": [{"field": [1, "Génesis", 1, 1, "En el principio"]}]}}
+        self.assertEqual(self._load(sm)["Génesis"][1][1], "En el principio")
+
+    def test_named_dict_format_still_works(self):
+        b = self._load({"Salmos": {"23": {"1": "Jehová es mi pastor"}}})
+        from core.bible import lookup
+        self.assertEqual(lookup(b, "Salmos 23:1").text, "Jehová es mi pastor")

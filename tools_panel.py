@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
-from core.bible import load_bible, lookup, neighbor
+from core.bible import chapter_jump, load_bible, lookup, neighbor
 
 log = logging.getLogger("adv.tools")
 
@@ -77,9 +77,11 @@ class ToolsPanel(QTabWidget):
         lay.addLayout(_row(_btn("Cargar Biblia…", lambda: self.guard(self.bible_pick)), self.bible_file))
         lay.addWidget(self.ref)
         lay.addWidget(self.verse, 1)
-        lay.addLayout(_row(_btn("Anterior", lambda: self.guard(lambda: self.bible_step(-1))),
-                           _btn("Siguiente", lambda: self.guard(lambda: self.bible_step(1))),
-                           _btn("Mostrar", lambda: self.guard(self.bible_show)),
+        lay.addLayout(_row(_btn("Cap. -", lambda: self.guard(lambda: self.bible_step(-1, True))),
+                           _btn("Cap. +", lambda: self.guard(lambda: self.bible_step(1, True))),
+                           _btn("Vers. -", lambda: self.guard(lambda: self.bible_step(-1))),
+                           _btn("Vers. +", lambda: self.guard(lambda: self.bible_step(1)))))
+        lay.addLayout(_row(_btn("Mostrar", lambda: self.guard(self.bible_show)),
                            _btn("Ocultar", lambda: self.e.hide_text("bible"))))
         path = self.host.cfg.get("bible_path")
         if path and Path(path).is_file():
@@ -91,7 +93,8 @@ class ToolsPanel(QTabWidget):
     def _set_bible(self, path: str) -> None:
         self.e.bible = load_bible(path)
         self.host.cfg["bible_path"] = path
-        self.bible_file.setText(f"{Path(path).name}  ({len(self.e.bible)} libros)")
+        n = len(self.e.bible)
+        self.bible_file.setText(f"{Path(path).name}  ({n} libros)" + ("" if n == 66 else "  aviso: se esperaban 66"))
 
     def bible_pick(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Archivo de la Biblia", "", "Biblia (*.json *.txt);;Todos (*)")
@@ -108,12 +111,12 @@ class ToolsPanel(QTabWidget):
             return
         self.verse.setPlainText(f"{self.passage.title}\n\n{self.passage.text}")
 
-    def bible_step(self, step: int) -> None:
+    def bible_step(self, step: int, chapter: bool = False) -> None:
         if self.passage is None:
             self.bible_search()
         if self.passage is None or not self.e.bible:
             return
-        nxt = neighbor(self.e.bible, self.passage, step)
+        nxt = (chapter_jump if chapter else neighbor)(self.e.bible, self.passage, step)
         if nxt is not None:
             self.passage = nxt
             self.ref.setText(nxt.title)

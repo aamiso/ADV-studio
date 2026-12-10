@@ -31,19 +31,64 @@ _LINE = re.compile(r"^\s*(.+?)\s+(\d+):(\d+)[\s|\t]+(.+?)\s*$")
 _REF = re.compile(r"^\s*(.+?)\s+(\d+)\s*[:.,]\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*$")
 
 
+# Los 66 libros en orden canónico. Sirven para ponerle nombre a un archivo que solo trae números o siglas.
+BOOKS = ["Génesis", "Éxodo", "Levítico", "Números", "Deuteronomio", "Josué", "Jueces", "Rut", "1 Samuel", "2 Samuel",
+         "1 Reyes", "2 Reyes", "1 Crónicas", "2 Crónicas", "Esdras", "Nehemías", "Ester", "Job", "Salmos", "Proverbios",
+         "Eclesiastés", "Cantares", "Isaías", "Jeremías", "Lamentaciones", "Ezequiel", "Daniel", "Oseas", "Joel", "Amós",
+         "Abdías", "Jonás", "Miqueas", "Nahúm", "Habacuc", "Sofonías", "Hageo", "Zacarías", "Malaquías", "Mateo", "Marcos",
+         "Lucas", "Juan", "Hechos", "Romanos", "1 Corintios", "2 Corintios", "Gálatas", "Efesios", "Filipenses", "Colosenses",
+         "1 Tesalonicenses", "2 Tesalonicenses", "1 Timoteo", "2 Timoteo", "Tito", "Filemón", "Hebreos", "Santiago",
+         "1 Pedro", "2 Pedro", "1 Juan", "2 Juan", "3 Juan", "Judas", "Apocalipsis"]
+# Otras formas de escribir un libro (ya sin acentos ni espacios, como las deja norm)
+ALIASES = {"salmo": "Salmos", "cantaresdesalomon": "Cantares", "cantardeloscantares": "Cantares", "cantares": "Cantares",
+           "revelacion": "Apocalipsis", "hechosdelosapostoles": "Hechos", "eclesiastes": "Eclesiastés",
+           "isaias": "Isaías"}
+
+
+def _chapters(x) -> dict:
+    """Capítulos como lista de listas, lista de textos o dict. Devuelve {cap: {vers: texto}}."""
+    items = x.items() if isinstance(x, dict) else enumerate(x, 1)
+    out = {}
+    for c, vs in items:
+        vitems = vs.items() if isinstance(vs, dict) else enumerate(vs, 1)
+        out[int(c)] = {int(v): str(t).strip() for v, t in vitems}
+    return out
+
+
+def _book_name(b: dict, pos: int, total: int) -> str | None:
+    for k in ("name", "book", "nombre", "libro", "title"):
+        if isinstance(b.get(k), str) and b[k].strip():
+            n = b[k].strip()
+            if find_book({x: 0 for x in BOOKS}, n):  # nombre en español conocido: se respeta tal cual
+                return n
+            break
+    return BOOKS[pos] if total == 66 else (b.get("name") or b.get("book") or b.get("abbrev"))
+
+
 def _from_json(data) -> dict:
     out: dict = {}
+    if isinstance(data, dict) and isinstance(data.get("resultset"), dict):  # scrollmapper: filas [id, libro, cap, vers, texto]
+        data = [{"book": r["field"][1], "chapter": r["field"][2], "verse": r["field"][3], "text": r["field"][4]}
+                for r in data["resultset"].get("row", [])]
+    if isinstance(data, dict) and isinstance(data.get("books"), (list, dict)):
+        data = data["books"]
     if isinstance(data, dict):
-        for book, chs in data.items():
-            if isinstance(chs, dict):
-                out[book] = {int(c): {int(v): str(t) for v, t in vs.items()} for c, vs in chs.items()}
-            elif isinstance(chs, list):
-                out[book] = {c: {v: str(t) for v, t in enumerate(vs, 1)} for c, vs in enumerate(chs, 1)}
+        for pos, (book, chs) in enumerate(data.items()):
+            if isinstance(chs, (dict, list)):
+                name = BOOKS[pos] if book.isdigit() and len(data) == 66 else book
+                out[name] = _chapters(chs)
+    elif isinstance(data, list) and data and "verse" in data[0] and "text" in data[0]:  # un renglón por versículo
+        for r in data:
+            b = r.get("book") or r.get("book_name") or r.get("name")
+            if isinstance(b, int) or str(b).isdigit():
+                b = BOOKS[int(b) - 1]
+            out.setdefault(str(b), {}).setdefault(int(r["chapter"]), {})[int(r["verse"])] = str(r["text"]).strip()
     elif isinstance(data, list):
-        for b in data:
-            name = b.get("name") or b.get("book") or b.get("abbrev")
-            if name and isinstance(b.get("chapters"), list):
-                out[str(name)] = {c: {v: str(t) for v, t in enumerate(vs, 1)} for c, vs in enumerate(b["chapters"], 1)}
+        for pos, b in enumerate(data):
+            chs = b.get("chapters") if isinstance(b, dict) else None
+            name = _book_name(b, pos, len(data)) if isinstance(b, dict) else None
+            if name and isinstance(chs, (list, dict)):
+                out[str(name)] = _chapters(chs)
     return out
 
 
@@ -65,6 +110,11 @@ def load_bible(path: str) -> dict:
 
 def find_book(bible: dict, token: str) -> str | None:
     n = norm(token)
+    m = re.match(r"^\s*(i{1,3})\.?\s+(\S.*)$", token, re.I)  # "II Reyes" = "2 Reyes"
+    if m:
+        n = str(len(m[1])) + norm(m[2])
+    if ALIASES.get(n) in bible:
+        n = norm(ALIASES[n])
     if not n:
         return None
     for name in bible:
@@ -101,3 +151,16 @@ def neighbor(bible: dict, p: Passage, step: int) -> Passage | None:
             return None
         v = 1 if step > 0 else max(chs[c])
     return lookup(bible, f"{p.book} {c}:{v}")
+
+
+def chapter_jump(bible: dict, p: Passage, step: int) -> Passage | None:
+    """Versículo 1 del capítulo siguiente (+1) o anterior (-1), pasando al otro libro si hace falta."""
+    names = list(bible)
+    book, c = p.book, p.chapter + step
+    if c not in bible[book]:
+        i = names.index(book) + step
+        if not 0 <= i < len(names):
+            return None
+        book = names[i]
+        c = min(bible[book]) if step > 0 else max(bible[book])
+    return lookup(bible, f"{book} {c}:{min(bible[book][c])}")
