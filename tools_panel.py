@@ -94,7 +94,7 @@ class ToolsPanel(QTabWidget):
         self.bible_file.setText(f"{Path(path).name}  ({len(self.e.bible)} libros)")
 
     def bible_pick(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Archivo de la Biblia", "", "Biblia (*.json *.txt);;Todos (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "Archivo de la Biblia", "", "Biblia completa o archivo (*.zip *.json *.txt);;Todos (*)")
         if path:
             self._set_bible(path)
             self.host.save()
