@@ -8,8 +8,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 import config
 from core import speech
@@ -109,9 +109,19 @@ class VoiceTab(QWidget):
         super().__init__()
         self.panel, self.c = panel, panel.ctl
         cfg = self.c.cfg
-        lay = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        content = QWidget()
+        lay = QVBoxLayout(content)
         lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(6)
+        lay.setSpacing(8)
+        outer.addWidget(self.scroll)
+        self.scroll.setWidget(content)
         self.model = QLabel()
         self.model.setObjectName("sub")
         self.model.setWordWrap(True)
@@ -124,20 +134,25 @@ class VoiceTab(QWidget):
         lay.addWidget(self.dl_bar)
         lay.addLayout(_row(_btn("Descargar modelo", self.download), _btn("Elegir carpeta…", self.pick_model)))
 
+        lay.addWidget(_note("MICRÓFONO"))
         self.mic = QComboBox()
+        self.mic.setMinimumContentsLength(18)
+        self.mic.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.fill_mics()
         self.mic.currentIndexChanged.connect(lambda *_: self.c.cfg.update(voice_device=self.mic.currentData()))
         lay.addLayout(_row(self.mic, _btn("Actualizar", self.fill_mics)))
+        lay.addWidget(_note("SENSIBILIDAD"))
         self.sens = QSlider(Qt.Horizontal)
         self.sens.setRange(0, 100)
         self.sens.setValue(int(cfg.get("voice_sens", 50)))
-        self.sens.valueChanged.connect(lambda v: self.c.cfg.update(voice_sens=v))
+        self.sens_value = QLabel(str(self.sens.value()))
+        self.sens.valueChanged.connect(self._set_sensitivity)
         self.sens.sliderReleased.connect(self.panel.host.save)
         self.level = QProgressBar()
         self.level.setRange(0, 100)
         self.level.setTextVisible(False)
         self.level.setFixedHeight(6)
-        lay.addLayout(_row(QLabel("Sensibilidad"), self.sens))
+        lay.addLayout(_row(self.sens, self.sens_value))
         lay.addWidget(self.level)
         self.go = _btn("Iniciar escucha", self.toggle)
         self.status = QLabel("Detenido")
@@ -147,14 +162,21 @@ class VoiceTab(QWidget):
         self.detect.toggled.connect(self.set_detect)
         lay.addWidget(self.detect)
 
+        lay.addWidget(_note("REFERENCIAS DETECTADAS"))
         self.found = QListWidget()
+        self.found.setMinimumHeight(100)
+        self.found.setMaximumHeight(155)
         self.found.itemSelectionChanged.connect(self.preview)
-        lay.addWidget(self.found, 1)
+        lay.addWidget(self.found)
         lay.addLayout(_row(_btn("Confirmar y mostrar", self.confirm), _btn("Descartar", self.discard),
                            _btn("Corregir…", self.correct)))
         self.note = _note("")
         lay.addWidget(self.note)
         self.refresh(set())
+
+    def _set_sensitivity(self, value: int) -> None:
+        self.c.cfg["voice_sens"] = value
+        self.sens_value.setText(str(value))
 
     def fill_mics(self) -> None:
         self.mic.blockSignals(True)
