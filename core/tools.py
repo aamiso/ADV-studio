@@ -136,6 +136,7 @@ class ToolsMixin:
         inp, _ = self.playlist_input()
         inp.source.update({"is_local_file": True, "local_file": path, "looping": False})
         inp.source.media_restart()
+        self._pl_armed = False  # el estado "terminado" del archivo anterior no cuenta
         return True
 
     def poll_playlist(self) -> None:
@@ -143,5 +144,10 @@ class ToolsMixin:
         if not self.playlist.active:
             return
         inp = next((i for i in self.inputs if i.name == PLAYLIST_NAME), None)
-        if inp is not None and inp.source.media_state == 6:
+        if inp is None:
+            return
+        state = inp.source.media_state
+        if state != 6:
+            self._pl_armed = True
+        elif getattr(self, "_pl_armed", False):
             self.playlist_next()

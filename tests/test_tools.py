@@ -1,5 +1,6 @@
 import json
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 
@@ -53,6 +54,31 @@ class Bible(unittest.TestCase):
                 load_bible(str(bad))
 
 
+    def test_load_bibleaquifer_complete_zip(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive_path = Path(d, "Spanish-json.zip")
+            special = {
+                1: [{"title": "Génesis 1:1", "content": "<p><sup>1</sup>&nbsp;EN el principio crió Dios los cielos y la tierra.</p>"}],
+                19: [{"title": "Salmos 1:1", "content": "<p><sup>1</sup>&nbsp;BIENAVENTURADO el varón.</p>"}],
+                43: [{"title": "Juan 3:16", "content": "<p><sup>16</sup>&nbsp;Porque de tal manera amó Dios al mundo.</p>"}],
+            }
+            with zipfile.ZipFile(archive_path, "w") as z:
+                for number in range(1, 67):
+                    records = special.get(number, [{
+                        "title": f"Libro {number} 1:1",
+                        "content": "<p><sup>1</sup>&nbsp;Texto de prueba.</p>",
+                    }])
+                    z.writestr(
+                        f"spa/json/{number:02d}.content.json",
+                        json.dumps(records, ensure_ascii=False),
+                    )
+            bible = load_bible(str(archive_path))
+            self.assertEqual(len(bible), 66)
+            self.assertEqual(lookup(bible, "Génesis 1:1").text, "EN el principio crió Dios los cielos y la tierra.")
+            self.assertEqual(lookup(bible, "Salmos 1:1").text, "BIENAVENTURADO el varón.")
+            self.assertEqual(lookup(bible, "Juan 3:16").text, "Porque de tal manera amó Dios al mundo.")
+
+
 class Subs(unittest.TestCase):
     SRT = "1\n00:00:01,000 --> 00:00:03,500\nHola\n\n2\n00:00:05,000 --> 00:00:06,000\n<i>Dos</i>\nlíneas\n"
 
@@ -101,7 +127,7 @@ class FakeSrc:
 
 class FakeInp:
     def __init__(self, name, audio=True):
-        self.name, self.has_audio, self.is_video, self.type_key = name, audio, not audio, "mic" if audio else "text"
+        self.name, self.has_audio, self.audio_enabled, self.is_video, self.type_key = name, audio, audio, not audio, "mic" if audio else "text"
         self.vol, self.buses, self.mono, self.source = 1.0, 1, False, FakeSrc()
 
 
@@ -218,3 +244,38 @@ class EngineTools(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PollPlaylistTests(unittest.TestCase):
+    def test_old_ended_state_does_not_skip_next_file(self):
+        class Src:
+            media_state = 6
+            def update(self, d): pass
+            def media_restart(self): pass
+        class Inp:
+            name = tools_mod.PLAYLIST_NAME
+            type_key = "video"
+            source = Src()
+        class E(tools_mod.ToolsMixin):
+            inputs = [Inp()]
+        e = E()
+        e._init_tools()
+        e.playlist.items = ["a.mp4", "b.mp4", "c.mp4"]
+        e.playlist_play(0)
+        e.poll_playlist()                      # sigue en 6 del archivo anterior: no avanza
+        self.assertEqual(e.playlist.index, 0)
+        Inp.source.media_state = 1
+        e.poll_playlist()
+        Inp.source.media_state = 6             # terminó de verdad
+        e.poll_playlist()
+        self.assertEqual(e.playlist.index, 1)
+        e.poll_playlist()                      # sigue en 6 justo tras abrir: no salta otra vez
+        self.assertEqual(e.playlist.index, 1)
+
+
+class ToolInputTests(unittest.TestCase):
+    def test_tool_flag_only_for_reserved_text_inputs(self):
+        from core.types import Input
+        self.assertTrue(Input(1, "text", "Biblia (texto)", None).tool)
+        self.assertFalse(Input(2, "text", "Mi texto", None).tool)
+        self.assertFalse(Input(3, "video", "Biblia (texto)", None).tool)

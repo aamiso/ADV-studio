@@ -35,6 +35,7 @@ class FakeInput:
 
     def __init__(self, name):
         self.name, self.source = name, object()
+        self.tool = name.endswith("(texto)")
 
 
 class TestEngine(Engine):
@@ -159,6 +160,12 @@ class Default(unittest.TestCase):
         self.assertIs(e.preview, e.scenes[1])
         self.assertIs(e.entry_for(e.scenes[2], e.inputs[2]).inp, e.inputs[2])
         self.assertIsNone(e.entry_for(e.scenes[2], e.inputs[0]))
+
+    def test_tool_texts_do_not_become_scenes(self):
+        e = make()
+        e.inputs.append(FakeInput("Biblia (texto)"))
+        e.ensure_default_scene()
+        self.assertEqual([s.name for s in e.scenes], ["A", "B", "C"])
 
     def test_empty_project_gets_one_scene_and_delete_keeps_preview_valid(self):
         e = TestEngine({})

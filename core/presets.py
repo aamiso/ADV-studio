@@ -20,7 +20,7 @@ def snapshot(e) -> dict:
         "overlays": [e.overlay_input(n).name if e.overlay_input(n) else None for n in range(len(e.overlays))],
         "audio": [dict(name=i.name, volume=float(i.vol), muted=bool(i.source.muted),
                        buses=i.buses if i.buses is not None else 1, mono=bool(i.mono))
-                  for i in e.inputs if i.has_audio],
+                  for i in e.inputs if i.audio_enabled],
     }
 
 
@@ -35,7 +35,7 @@ def apply(e, d: dict) -> list[str]:
             e.cfg[k] = d[k]
     for a in d.get("audio") or []:
         inp = by_name.get(a.get("name"))
-        if inp is None or not inp.has_audio:
+        if inp is None or not inp.audio_enabled:
             notes.append(f"No existe el canal de audio «{a.get('name')}».")
             continue
         e.set_input_volume(inp, float(a.get("volume", 1.0)))
