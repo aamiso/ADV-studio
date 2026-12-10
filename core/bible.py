@@ -60,7 +60,7 @@ def _from_aquifer_zip(path: str) -> dict:
     with archive:
         files = sorted(
             name for name in archive.namelist()
-            if re.search(r"(?:^|/)\\d{2}\\.content\\.json$", name.replace("\\\\", "/"))
+            if re.search(r"(?:^|/)\d{2}\.content\.json$", name.replace("\\", "/"))
         )
         if len(files) != 66:
             raise ValueError(
@@ -87,7 +87,7 @@ def _from_aquifer_zip(path: str) -> dict:
                 # porque la referencia ya se muestra por separado en ADV-studio.
                 raw_text = re.sub(r"<sup[^>]*>.*?</sup>", " ", raw_text, flags=re.IGNORECASE | re.DOTALL)
                 verse_text = html.unescape(re.sub(r"<[^>]+>", " ", raw_text))
-                verse_text = re.sub(r"\\s+", " ", verse_text).strip()
+                verse_text = re.sub(r"\s+", " ", verse_text).strip()
                 if verse_text:
                     out.setdefault(book, {}).setdefault(chapter, {})[verse] = verse_text
 
