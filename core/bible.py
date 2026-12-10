@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
+import zipfile
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,8 +49,64 @@ def _from_json(data) -> dict:
     return out
 
 
+def _from_aquifer_zip(path: str) -> dict:
+    """Carga los 66 archivos JSON por libro del paquete BibleAquifer (Reina-Valera 1909)."""
+    out: dict = {}
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile as exc:
+        raise ValueError("El archivo ZIP de la Biblia está dañado o no es válido.") from exc
+
+    with archive:
+        files = sorted(
+            name for name in archive.namelist()
+            if re.search(r"(?:^|/)\d{2}\.content\.json$", name.replace("\\", "/"))
+        )
+        if len(files) != 66:
+            raise ValueError(
+                f"No parece ser el paquete completo de BibleAquifer: se encontraron "
+                f"{len(files)} archivos de libros y se necesitan 66. Descarga Spanish-json.zip."
+            )
+
+        for filename in files:
+            try:
+                records = json.loads(archive.read(filename).decode("utf-8-sig"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ValueError(f"No se pudo leer el archivo bíblico {Path(filename).name}.") from exc
+            if not isinstance(records, list):
+                continue
+            for item in records:
+                if not isinstance(item, dict):
+                    continue
+                match = _REF.match(str(item.get("title", "")))
+                raw_text = item.get("content")
+                if match is None or not isinstance(raw_text, str):
+                    continue
+                book, chapter, verse = match[1].strip(), int(match[2]), int(match[3])
+                # BibleAquifer entrega HTML sencillo; se elimina el número superíndice
+                # porque la referencia ya se muestra por separado en ADV-studio.
+                raw_text = re.sub(r"<sup[^>]*>.*?</sup>", " ", raw_text, flags=re.IGNORECASE | re.DOTALL)
+                verse_text = html.unescape(re.sub(r"<[^>]+>", " ", raw_text))
+                verse_text = re.sub(r"\s+", " ", verse_text).strip()
+                if verse_text:
+                    out.setdefault(book, {}).setdefault(chapter, {})[verse] = verse_text
+
+    if len(out) != 66:
+        raise ValueError(
+            f"El paquete se abrió, pero solo se reconocieron {len(out)} libros de 66. "
+            "El contenido puede estar incompleto o tener un formato distinto."
+        )
+    return out
+
+
 def load_bible(path: str) -> dict:
-    """{libro: {capítulo: {versículo: texto}}}. Lanza ValueError si no se reconoce el formato."""
+    """Carga JSON/TXT existente o el ZIP completo Spanish-json.zip de BibleAquifer."""
+    if Path(path).suffix.lower() == ".zip":
+        bible = _from_aquifer_zip(path)
+        if bible:
+            return bible
+        raise ValueError("El ZIP no contiene versículos bíblicos reconocibles.")
+
     raw = Path(path).read_text(encoding="utf-8-sig")
     bible: dict = {}
     try:
@@ -59,7 +117,7 @@ def load_bible(path: str) -> dict:
             if m:
                 bible.setdefault(m[1], {}).setdefault(int(m[2]), {})[int(m[3])] = m[4]
     if not bible:
-        raise ValueError("No se reconoció el formato. Usa un JSON (libro, capítulo, versículo) o líneas «Juan 3:16 texto».")
+        raise ValueError("No se reconoció el formato. Usa un JSON, TXT o el ZIP completo Spanish-json.zip de BibleAquifer.")
     return bible
 
 
