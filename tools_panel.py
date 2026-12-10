@@ -75,6 +75,7 @@ class ToolsPanel(QTabWidget):
         self.verse = QPlainTextEdit()
         self.verse.setReadOnly(True)
         lay.addLayout(_row(_btn("Cargar Biblia…", lambda: self.guard(self.bible_pick)), self.bible_file))
+        lay.addWidget(_note("Biblia completa compatible: descarga Spanish-json.zip de BibleAquifer y selecciónalo aquí sin extraerlo."))
         lay.addWidget(self.ref)
         lay.addWidget(self.verse, 1)
         lay.addLayout(_row(_btn("Anterior", lambda: self.guard(lambda: self.bible_step(-1))),
