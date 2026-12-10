@@ -40,6 +40,8 @@ class ToolsMixin:
         self._sub_t0: float | None = None     # momento en que arrancó (None = detenido)
         self._sub_off = 0.0                   # segundos ya reproducidos antes de pausar
         self._sub_last: str | None = None
+        self.text_style: dict = {}            # {"subs": {"size":..,"face":..,"bk_opacity":..}} lo llena main desde la config
+        self._style_sent: dict = {}
 
     # -- textos en overlay ------------------------------------------------------
     def _text_input(self, tool: str):
@@ -47,7 +49,7 @@ class ToolsMixin:
         inp = next((i for i in self.inputs if i.name == name and i.type_key == "text"), None)
         if inp is None:
             inp = self.add_input("text", name, dict(_STYLE, text=""))
-            self.set_overlay_options(ch, pos=pos, size=size, key=key, ms=ms)
+            self.set_overlay_options(ch, pos=(self.text_style.get(tool) or {}).get("pos", pos), size=size, key=key, ms=ms)
         if self.overlay_input(ch) is not inp:
             self.set_overlay(ch, inp)
         return inp
@@ -58,9 +60,23 @@ class ToolsMixin:
         if not text.strip():
             self.hide_text(tool)
             return
-        self._text_input(tool).source.update({"text": text})
+        self._text_input(tool).source.update({"text": text, **self._style_settings(tool)})
         if not self.overlay_on(ch):
             self.toggle_overlay(ch)
+
+    def _style_settings(self, tool: str) -> dict:
+        """Ajustes de tipografía y fondo, solo cuando cambiaron desde la última vez."""
+        st = self.text_style.get(tool) or {}
+        if not st or self._style_sent.get(tool) == st:
+            return {}
+        self._style_sent[tool] = dict(st)
+        out = {}
+        if "size" in st or "face" in st:
+            out["font"] = dict(_STYLE["font"], **({"size": int(st["size"])} if "size" in st else {}),
+                               **({"face": st["face"]} if st.get("face") else {}))
+        if "bk_opacity" in st:
+            out["bk_opacity"] = int(st["bk_opacity"])
+        return out
 
     def hide_text(self, tool: str) -> None:
         ch = TEXT_TOOLS[tool][1]

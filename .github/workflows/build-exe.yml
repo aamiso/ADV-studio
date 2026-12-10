@@ -30,11 +30,18 @@ jobs:
         continue-on-error: true
         run: python -c "import pylibobs; from pylibobs._ffi import get_lib; print('libobs version:', get_lib().obs_get_version_string())"
 
+      - name: Comprobar componentes de voz (informativo)
+        continue-on-error: true
+        run: python -c "import vosk, sounddevice; print('vosk y sounddevice cargan'); print(sounddevice.query_devices())"
+
       - name: Armar el programa
         run: >
           pyinstaller --noconfirm --windowed
           --name ADV-Transmiter-Studio
           --collect-all pylibobs
+          --collect-all vosk
+          --collect-all sounddevice
+          --collect-all _sounddevice_data
           main.py
 
       - name: Mostrar lo que quedó dentro del programa

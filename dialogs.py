@@ -731,6 +731,9 @@ class SettingsDialog(QDialog):
             box.setCurrentIndex(max(box.findData(int(cfg.get(key, 0))), 0))
         f1.addRow("Audio de la transmisión", self.stream_bus)
         f1.addRow("Audio de la grabación", self.rec_bus)
+        self.voice_confirm = QCheckBox("Pedir confirmación antes de mostrar en Program")
+        self.voice_confirm.setChecked(bool(cfg.get("voice_confirm", True)))
+        f1.addRow("Biblia por voz", self.voice_confirm)
         note = QLabel("La resolución y los fotogramas se aplican la próxima vez que abras el programa.")
         note.setObjectName("sub")
         note.setWordWrap(True)
@@ -795,6 +798,7 @@ class SettingsDialog(QDialog):
             "audio_bitrate": self.abr.currentData(),
             "stream_bus": self.stream_bus.currentData(),
             "rec_bus": self.rec_bus.currentData(),
+            "voice_confirm": self.voice_confirm.isChecked(),
             "stream_preset": self.preset.currentText(),
             "stream_url": self.url.text().strip(),
             "stream_key": self.key.text().strip(),

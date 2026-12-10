@@ -6,10 +6,14 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFontComboBox, QSlider, QSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from core.bible import chapter_jump, load_bible, lookup, neighbor
+from core.layers import OVERLAY_POSITIONS
+from core.types import TOOL_INPUT_NAMES
+from voice_panel import TranscriptTab, VoiceController, VoiceTab
 
 log = logging.getLogger("adv.tools")
 
@@ -51,10 +55,28 @@ class ToolsPanel(QTabWidget):
         self.host = host
         self.e = host.engine
         self.passage = None
+        self.e.text_style = host.cfg.setdefault("text_style", {})
+        self.setUsesScrollButtons(True)
         self._build_bible()
+        self.ctl = VoiceController(host, self)
+        self.voice_tab, self.transcript_tab = VoiceTab(self), TranscriptTab(self)
+        self.addTab(self.voice_tab, "Voz")
+        self.addTab(self.transcript_tab, "Dictado")
         self._build_titles()
         self._build_subs()
         self._build_playlist()
+
+    @property
+    def voice(self):
+        return self.ctl.session
+
+    def show_in_bible(self, ref: str, focus: bool = False) -> None:
+        """Carga una referencia en el visor de la pestaña Biblia (no la muestra en Program)."""
+        self.ref.setText(ref)
+        self.guard(self.bible_search)
+        if focus:
+            self.setCurrentIndex(0)
+            self.ref.setFocus()
 
     def guard(self, fn):
         """Los errores se muestran como aviso, nunca tumban la app."""
@@ -129,7 +151,7 @@ class ToolsPanel(QTabWidget):
         if self.passage is None:
             self.bible_search()
         if self.passage is not None:
-            self.e.show_text("bible", f"{self.passage.text}\n{self.passage.title}")
+            self.e.show_text("bible", self.passage.overlay_text)
             self.host.save()
 
     # --------------------------------------------------------------- Títulos
@@ -193,9 +215,38 @@ class ToolsPanel(QTabWidget):
         lay.addWidget(self.manual)
         lay.addLayout(_row(_btn("Mostrar", lambda: self.guard(lambda: self.e.show_text("subs", self.manual.text()))),
                            _btn("Ocultar", lambda: self.e.hide_text("subs"))))
+        st = self.host.cfg.setdefault("text_style", {}).setdefault("subs", {})
+        self.sz = QSpinBox()
+        self.sz.setRange(20, 120)
+        self.sz.setValue(int(st.get("size", 56)))
+        self.face = QFontComboBox()
+        self.face.setCurrentFont(QFont(st.get("face", "Segoe UI")))
+        self.bk = QSlider(Qt.Horizontal)
+        self.bk.setRange(0, 100)
+        self.bk.setValue(int(st.get("bk_opacity", 65)))
+        self.pos = QComboBox()
+        for key, label in OVERLAY_POSITIONS:
+            self.pos.addItem(label, key)
+        self.pos.setCurrentIndex(max(self.pos.findData(st.get("pos", "b")), 0))
+        for w, sig in ((self.sz, self.sz.valueChanged), (self.face, self.face.currentFontChanged),
+                       (self.bk, self.bk.valueChanged), (self.pos, self.pos.currentIndexChanged)):
+            sig.connect(lambda *_: self.guard(self.subs_style))
+        lay.addLayout(_row(QLabel("Tamaño"), self.sz, self.face))
+        lay.addLayout(_row(QLabel("Fondo"), self.bk, self.pos))
         lay.addStretch(1)
         lay.addWidget(_note("El archivo .srt se reproduce con su propio reloj: pulsa Iniciar cuando empiece el audio. "
                             "Los subtítulos automáticos desde la voz todavía no existen."))
+
+    def subs_style(self) -> None:
+        """Tamaño, tipografía, fondo y posición del overlay de subtítulos (sirven para .srt y para voz)."""
+        self.e.text_style["subs"] = {"size": self.sz.value(), "face": self.face.currentFont().family(),
+                                     "bk_opacity": self.bk.value(), "pos": self.pos.currentData()}
+        if any(i.name == TOOL_INPUT_NAMES[1] for i in self.e.inputs):  # si aún no existe, toma la posición al crearse
+            self.e.set_overlay_options(6, pos=self.pos.currentData())
+        if self.e.text_visible("subs"):  # se ve el cambio al instante
+            inp = self.e._text_input("subs")
+            inp.source.update(self.e._style_settings("subs"))
+        self.host.save()
 
     def subs_pick(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Archivo de subtítulos", "", "Subtítulos (*.srt);;Todos (*)")

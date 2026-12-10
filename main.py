@@ -1122,6 +1122,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.timer.stop()
+        self.tools.voice.stop()
         for w in (getattr(self, "mv", None), getattr(self, "clean", None)):
             if w is not None:
                 w.close()  # sueltan sus pantallas de libobs antes de apagar el motor

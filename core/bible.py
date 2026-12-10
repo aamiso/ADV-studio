@@ -25,6 +25,10 @@ class Passage:
     text: str
 
     @property
+    def overlay_text(self) -> str:
+        return f"{self.text}\n{self.title}"
+
+    @property
     def title(self) -> str:
         return f"{self.book} {self.chapter}:{self.v1}" + (f"-{self.v2}" if self.v2 != self.v1 else "")
 

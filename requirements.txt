@@ -1,2 +1,4 @@
 pylibobs==33.0.0.2
 PySide6-Essentials>=6.7,<6.10
+vosk==0.3.45
+sounddevice>=0.4.6
