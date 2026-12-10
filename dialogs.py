@@ -173,7 +173,7 @@ class AddInputDialog(QDialog):
                     self,
                     "No se pudo agregar el input",
                     "No se pudieron guardar las opciones de este dispositivo. "
-                    "Revisa la configuración e inténtalo de nuevo.\\n\\n"
+                    "Revisa la configuración e inténtalo de nuevo.\n\n"
                     f"Detalle: {exc}",
                 )
                 return
