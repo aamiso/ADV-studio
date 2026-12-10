@@ -178,7 +178,7 @@ class InputTile(QFrame):
             self.bar.bg = QColor(colors["meter_bg"])
             self.bar.setFixedWidth(METER_W)
             self.bar.setToolTip("Sonido de este input. El volumen está en el mezclador de audio.")
-            self.bar.setVisible(bool(inp.has_audio))
+            self.bar.setVisible(bool(inp.audio_enabled))
             vrow.addWidget(self.bar)
             lay.addLayout(vrow)
         self.set_index(index)
