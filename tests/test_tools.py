@@ -1,5 +1,6 @@
 import json
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 
@@ -51,6 +52,31 @@ class Bible(unittest.TestCase):
             bad.write_text("nada util", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_bible(str(bad))
+
+
+    def test_load_bibleaquifer_complete_zip(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive_path = Path(d, "Spanish-json.zip")
+            special = {
+                1: [{"title": "Génesis 1:1", "content": "<p><sup>1</sup>&nbsp;EN el principio crió Dios los cielos y la tierra.</p>"}],
+                19: [{"title": "Salmos 1:1", "content": "<p><sup>1</sup>&nbsp;BIENAVENTURADO el varón.</p>"}],
+                43: [{"title": "Juan 3:16", "content": "<p><sup>16</sup>&nbsp;Porque de tal manera amó Dios al mundo.</p>"}],
+            }
+            with zipfile.ZipFile(archive_path, "w") as z:
+                for number in range(1, 67):
+                    records = special.get(number, [{
+                        "title": f"Libro {number} 1:1",
+                        "content": "<p><sup>1</sup>&nbsp;Texto de prueba.</p>",
+                    }])
+                    z.writestr(
+                        f"spa/json/{number:02d}.content.json",
+                        json.dumps(records, ensure_ascii=False),
+                    )
+            bible = load_bible(str(archive_path))
+            self.assertEqual(len(bible), 66)
+            self.assertEqual(lookup(bible, "Génesis 1:1").text, "EN el principio crió Dios los cielos y la tierra.")
+            self.assertEqual(lookup(bible, "Salmos 1:1").text, "BIENAVENTURADO el varón.")
+            self.assertEqual(lookup(bible, "Juan 3:16").text, "Porque de tal manera amó Dios al mundo.")
 
 
 class Subs(unittest.TestCase):
