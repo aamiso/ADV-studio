@@ -1,0 +1,147 @@
+"""Herramientas de producción: textos en overlay (Biblia, títulos, subtítulos) y lista de reproducción.
+
+Cada texto es un input de texto de libobs asignado a un canal de overlay, así que usa las mismas
+transiciones y se dibuja encima de Program, sin tocar las escenas.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+from core.playlist import Playlist
+from core.subtitles import cue_at, parse_srt
+from core.types import TOOL_INPUT_NAMES
+
+log = logging.getLogger("adv.engine")
+
+PLAYLIST_NAME = "Lista de reproducción"
+# nombre, canal de overlay (0 a 7), posición, tamaño %, transición, ms
+TEXT_TOOLS = {
+    "bible": (TOOL_INPUT_NAMES[0], 5, "b", 90, "fade", 300),
+    "subs": (TOOL_INPUT_NAMES[1], 6, "b", 80, "cut", 0),
+    "title": (TOOL_INPUT_NAMES[2], 7, "bl", 55, "fade", 400),
+}
+_STYLE = {
+    "font": {"face": "Segoe UI", "size": 56, "style": "Bold", "flags": 1},
+    "color": 0xFFFFFFFF, "bk_color": 0x000000, "bk_opacity": 65, "opacity": 100,
+    "align": "center", "valign": "center",
+    "extents": True, "extents_cx": 1600, "extents_cy": 260, "extents_wrap": True,
+}
+
+
+class ToolsMixin:
+    def _init_tools(self) -> None:
+        self.playlist = Playlist()
+        self.bible: dict | None = None
+        self.subs: list = []
+        self._sub_starts: list = []
+        self._sub_t0: float | None = None     # momento en que arrancó (None = detenido)
+        self._sub_off = 0.0                   # segundos ya reproducidos antes de pausar
+        self._sub_last: str | None = None
+
+    # -- textos en overlay ------------------------------------------------------
+    def _text_input(self, tool: str):
+        name, ch, pos, size, key, ms = TEXT_TOOLS[tool]
+        inp = next((i for i in self.inputs if i.name == name and i.type_key == "text"), None)
+        if inp is None:
+            inp = self.add_input("text", name, dict(_STYLE, text=""))
+            self.set_overlay_options(ch, pos=pos, size=size, key=key, ms=ms)
+        if self.overlay_input(ch) is not inp:
+            self.set_overlay(ch, inp)
+        return inp
+
+    def show_text(self, tool: str, text: str) -> None:
+        """Pone el texto y lo muestra. Texto vacío = lo oculta."""
+        ch = TEXT_TOOLS[tool][1]
+        if not text.strip():
+            self.hide_text(tool)
+            return
+        self._text_input(tool).source.update({"text": text})
+        if not self.overlay_on(ch):
+            self.toggle_overlay(ch)
+
+    def hide_text(self, tool: str) -> None:
+        ch = TEXT_TOOLS[tool][1]
+        if self.overlay_on(ch):
+            self.toggle_overlay(ch)
+
+    def text_visible(self, tool: str) -> bool:
+        return self.overlay_on(TEXT_TOOLS[tool][1])
+
+    # -- subtítulos sincronizados ----------------------------------------------
+    def subs_load(self, path: str) -> int:
+        raw = Path(path).read_bytes()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")
+        self.subs = parse_srt(text)
+        if not self.subs:
+            raise ValueError("El archivo no tiene subtítulos en formato .srt.")
+        self._sub_starts = [c[0] for c in self.subs]
+        self.subs_stop()
+        return len(self.subs)
+
+    def subs_running(self) -> bool:
+        return self._sub_t0 is not None
+
+    def subs_clock(self) -> float:
+        return self._sub_off + (time.monotonic() - self._sub_t0 if self._sub_t0 is not None else 0.0)
+
+    def subs_start(self) -> None:
+        if self.subs and self._sub_t0 is None:
+            self._sub_t0 = time.monotonic()
+
+    def subs_pause(self) -> None:
+        if self._sub_t0 is not None:
+            self._sub_off = self.subs_clock()
+            self._sub_t0 = None
+
+    def subs_stop(self) -> None:
+        self._sub_t0, self._sub_off, self._sub_last = None, 0.0, None
+        self.hide_text("subs")
+
+    def poll_subs(self) -> None:
+        if self._sub_t0 is None:
+            return
+        line = cue_at(self.subs, self._sub_starts, self.subs_clock())
+        if line != self._sub_last:
+            self._sub_last = line
+            self.show_text("subs", line)
+
+    # -- lista de reproducción ---------------------------------------------------
+    def playlist_input(self):
+        """El input de video que reproduce la lista (se crea la primera vez). Devuelve (input, recién_creado)."""
+        inp = next((i for i in self.inputs if i.name == PLAYLIST_NAME and i.type_key == "video"), None)
+        if inp is not None:
+            return inp, False
+        return self.add_input("video", PLAYLIST_NAME, {"is_local_file": True, "looping": False,
+                                                          "restart_on_activate": False, "close_when_inactive": False}), True
+
+    def playlist_play(self, index: int) -> bool:
+        path = self.playlist.play(index)
+        return self._playlist_open(path)
+
+    def playlist_next(self) -> bool:
+        return self._playlist_open(self.playlist.advance())
+
+    def playlist_prev(self) -> bool:
+        return self._playlist_open(self.playlist.previous())
+
+    def _playlist_open(self, path: str | None) -> bool:
+        if path is None:
+            return False
+        inp, _ = self.playlist_input()
+        inp.source.update({"is_local_file": True, "local_file": path, "looping": False})
+        inp.source.media_restart()
+        return True
+
+    def poll_playlist(self) -> None:
+        """Cuando termina un archivo (estado 6) pasa al siguiente."""
+        if not self.playlist.active:
+            return
+        inp = next((i for i in self.inputs if i.name == PLAYLIST_NAME), None)
+        if inp is not None and inp.source.media_state == 6:
+            self.playlist_next()

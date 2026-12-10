@@ -26,13 +26,14 @@ from core.sources import SourcesMixin
 from core.transform import TransformMixin
 from core.layers import LayersMixin, clean_overlay_settings
 from core.mixer import MixerMixin
+from core.tools import ToolsMixin
 from core.transitions import TransitionsMixin
 from core.outputs import OutputsMixin
 
 log = logging.getLogger("adv.engine")
 
 
-class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsMixin, OutputsMixin, ScenesMixin):
+class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsMixin, OutputsMixin, ScenesMixin, ToolsMixin):
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
         self.master_volume = float(cfg.get("master_volume", 1.0))
@@ -43,6 +44,7 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
         self._master_db = FLOOR_DB
         self.handles_ptr = None
         self._hitems = []
+        self._init_tools()
         self.overlays = [None] * N_OVERLAYS  # cada uno: dict(inp, scene, scene_src, item, on, t)
         self.overlay_settings = clean_overlay_settings(cfg.get("overlay_cfg"))
         self.obs = None

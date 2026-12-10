@@ -40,6 +40,7 @@ TRANSITION_BY_KEY = {k: (n, i) for k, n, i in TRANSITIONS}
 
 MAX_AUDIO_INPUTS = 32  # canales de salida 1..32 (libobs tiene 64)
 N_OVERLAYS = 8
+TOOL_INPUT_NAMES = ("Biblia (texto)", "Subtítulos (texto)", "Título (texto)")  # los usan las herramientas
 OVERLAY_CHANNEL0 = 40  # canales de video 40..47 (encima del en vivo), lejos de los de audio
 
 
@@ -53,6 +54,11 @@ def parse_resolution(text: str) -> tuple[int, int]:
 
 class Input:
     """Un input de la lista (cámara, imagen, micrófono...)."""
+
+    @property
+    def tool(self) -> bool:
+        """Texto interno de Biblia, títulos o subtítulos: no se muestra como una fuente más."""
+        return self.type_key == "text" and self.name in TOOL_INPUT_NAMES
 
     def __init__(self, uid: int, type_key: str, name: str, source) -> None:
         self.uid = uid

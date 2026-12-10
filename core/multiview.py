@@ -14,7 +14,7 @@ def plan_cells(n: int, scenes: list, inputs: list) -> list[tuple[str, object]]:
     """Primero Program y Preview, luego las escenas y después los inputs de video que quepan."""
     cells = [("program", None), ("preview", None)]
     cells += [("scene", s) for s in scenes]
-    cells += [("input", i) for i in inputs if i.is_video]
+    cells += [("input", i) for i in inputs if i.is_video and not getattr(i, "tool", False)]
     return cells[:n]
 
 

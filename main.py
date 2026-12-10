@@ -54,6 +54,10 @@ from buses_dialog import BusesDialog
 from multiview import CleanOutput, MultiviewWindow, go_fullscreen, screen_list
 from overlay_dialog import OverlayDialog
 from scenes_dialog import ScenesDialog
+import shortcuts
+from core import presets
+from shortcuts_dialog import ShortcutsDialog
+from tools_panel import ToolsPanel
 from icons import icon
 from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
@@ -220,6 +224,9 @@ class MainWindow(QMainWindow):
         settings_btn.clicked.connect(self.on_settings)
         h.addWidget(self.add_btn)
         h.addWidget(self._button("Multiview", self.open_multiview))
+        tools_btn = self._button("Herramientas", lambda *_: None)
+        tools_btn.setMenu(self._tools_menu())
+        h.addWidget(tools_btn)
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
         h.addSpacing(12)
@@ -232,11 +239,118 @@ class MainWindow(QMainWindow):
         root.addWidget(bar)
 
         # --- Atajos de teclado (solo en la ventana principal) ---------------
-        QShortcut(QKeySequence(Qt.Key_Space), self, activated=self.on_effect)
-        QShortcut(QKeySequence(Qt.Key_Return), self, activated=self.on_cut)
-        QShortcut(QKeySequence(Qt.Key_Enter), self, activated=self.on_cut)
+        QShortcut(QKeySequence(Qt.Key_Enter), self, activated=self.on_cut)  # Enter del teclado numérico
+        self._shortcuts: list[QShortcut] = []
+        self._install_shortcuts()
         for n in range(1, 10):
             QShortcut(QKeySequence(str(n)), self, activated=lambda n=n: self.on_number_key(n))
+
+    # -- atajos configurables y presets ---------------------------------------
+    def _install_shortcuts(self) -> None:
+        for sc in self._shortcuts:
+            sc.setEnabled(False)
+            sc.deleteLater()
+        self._shortcuts = []
+        for key, seq in shortcuts.merged(self.cfg.get("shortcuts")).items():
+            if seq:
+                self._shortcuts.append(QShortcut(QKeySequence(seq), self, activated=lambda k=key: self.run_action(k)))
+
+    @safe
+    def run_action(self, key: str) -> None:
+        if not self._engine_ok:
+            return
+        e = self.engine
+        if key == "cut":
+            self.on_cut()
+        elif key == "effect":
+            self.on_effect()
+        elif key.startswith("overlay"):
+            self.on_overlay(int(key[7:]) - 1)
+        elif key == "record":
+            self.on_toggle_record()
+        elif key == "stream":
+            self.on_toggle_stream()
+        elif key == "multiview":
+            self.open_multiview()
+        elif key in ("title", "bible"):
+            if e.text_visible(key):
+                e.hide_text(key)
+            elif key == "title":
+                self.tools.title_show()
+            else:
+                self.tools.bible_show()
+        elif key == "subs":
+            e.subs_stop() if e.subs_running() else e.subs_start()
+        elif key == "playlist_next":
+            self.tools._pl_go(e.playlist_next)
+
+    def _tools_menu(self) -> QMenu:
+        m = QMenu(self)
+        m.addAction("Atajos de teclado…", self.edit_shortcuts)
+        m.addSeparator()
+        m.addAction("Guardar preset…", self.preset_save)
+        self._load_menu = m.addMenu("Cargar preset")
+        self._del_menu = m.addMenu("Eliminar preset")
+        m.aboutToShow.connect(self._fill_presets)
+        return m
+
+    def _presets_dir(self) -> Path:
+        return config.config_dir() / "presets"
+
+    def _fill_presets(self) -> None:
+        for menu, fn in ((self._load_menu, self.preset_load), (self._del_menu, self.preset_delete)):
+            menu.clear()
+            for n in presets.names(self._presets_dir()):
+                menu.addAction(n, lambda n=n, fn=fn: fn(n))
+            menu.setEnabled(not menu.isEmpty())
+
+    @safe
+    def edit_shortcuts(self, *_) -> None:
+        dlg = ShortcutsDialog(shortcuts.merged(self.cfg.get("shortcuts")), self)
+        if dlg.exec() == QDialog.Accepted:
+            self.cfg["shortcuts"] = dlg.mapping()
+            self._install_shortcuts()
+            self.save()
+
+    @safe
+    def preset_save(self, *_) -> None:
+        if not self._engine_ok:
+            return
+        name, ok = QInputDialog.getText(self, "Guardar preset", "Nombre del preset:")
+        if ok and name.strip():
+            presets.save(self._presets_dir(), name.strip(), presets.snapshot(self.engine))
+            self.flash(f"Preset «{name.strip()}» guardado")
+
+    @safe
+    def preset_load(self, name: str) -> None:
+        notes = presets.apply(self.engine, presets.load(self._presets_dir(), name))
+        for uid, strip in self.strips.items():  # los controles se ponen como quedó el motor
+            inp = next((i for i in self.engine.inputs if i.uid == uid), None)
+            if inp is not None:
+                strip.slider.setValue(round(inp.vol * 100))
+                strip.mute.setChecked(bool(inp.source.muted))
+        if self.master is not None:
+            self.master.slider.setValue(round(self.engine.master_volume * 100))
+        self._refresh_overlays()
+        self.save()
+        if notes:
+            QMessageBox.information(self, "Preset cargado", "Se aplicó lo que existe. Faltó:\n" + "\n".join(notes))
+        else:
+            self.flash(f"Preset «{name}» cargado")
+
+    @safe
+    def preset_delete(self, name: str) -> None:
+        if QMessageBox.question(self, "Eliminar preset", f"¿Eliminar «{name}»?") == QMessageBox.Yes:
+            presets.delete(self._presets_dir(), name)
+
+    def ensure_playlist_tile(self) -> None:
+        inp, created = self.engine.playlist_input()
+        if created:
+            self._add_tile(inp)
+            if self.current_scene() is not None:
+                self.engine.scene_add(self.current_scene(), inp)
+            self._refresh()
+            self.save()
 
     def _label(self, text: str, name: str) -> QLabel:
         lab = QLabel(text)
@@ -264,9 +378,9 @@ class MainWindow(QMainWindow):
         bible = QFrame()
         bible.setObjectName("biblePanel")
         bl_ = QVBoxLayout(bible)
-        bl_.setContentsMargins(12, 10, 12, 10)
-        bl_.addWidget(self._label("Biblia", "panelTitle"))
-        bl_.addStretch(1)
+        bl_.setContentsMargins(0, 0, 0, 0)
+        self.tools = ToolsPanel(self)
+        bl_.addWidget(self.tools)
         ov.addWidget(bible, 1)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(8, 12, 12, 10)
@@ -955,6 +1069,7 @@ class MainWindow(QMainWindow):
     def _tick(self) -> None:
         self.engine.poll_levels()
         self.engine.poll_overlays()
+        self.engine.poll_subs()
         self._diag_t = getattr(self, "_diag_t", 0) + 1
         if self._diag_t % 50 == 1:  # cada 5 s al log, para encontrar fallas de audio
             for line in self.engine.audio_report():
@@ -968,6 +1083,8 @@ class MainWindow(QMainWindow):
         self.preview_player.refresh()
         self.program_player.refresh()
         if self._diag_t % 10 == 0:  # una vez por segundo
+            self.engine.poll_playlist()
+            self.tools.tick()
             self.perf.setText(sysmon.label(self._sampler.sample(), *self.engine.perf_stats()))
         e = self.engine
         parts = []
