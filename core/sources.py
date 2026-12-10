@@ -51,6 +51,7 @@ class SourcesMixin:
             inp.has_audio = kind == "dshow_input" or bool(int(_gl().obs_get_source_output_flags(kind.encode())) & 2)
         except Exception:
             inp.has_audio = not spec["video"]
+        inp.audio_enabled = inp.has_audio
         if type_key == "camera" and not settings:
             self._autoselect_device(source, "video_device_id")
 
@@ -62,7 +63,7 @@ class SourcesMixin:
                 self._place(inp.item, inp.transform)
                 # Mantiene la fuente "activa" para que las miniaturas se muevan
                 get_lib().obs_source_inc_showing(inp.scene_src._ptr)
-                if inp.has_audio:
+                if inp.audio_enabled:
                     self._attach_meter(inp)
             else:
                 used = {i.channel for i in self.inputs if i.channel}
@@ -77,7 +78,7 @@ class SourcesMixin:
             raise
 
         self.inputs.append(inp)
-        if inp.has_audio:
+        if inp.audio_enabled:
             self._apply_volume(inp)
         log.info("Input agregado: %s (%s)", name, kind)
 
@@ -184,8 +185,9 @@ class SourcesMixin:
                 log.exception("No se pudieron guardar los filtros de %s", inp.name)
             out.append(dict(type=inp.type_key, name=inp.name, settings=settings, filters=filters,
                             volume=float(inp.vol), muted=bool(inp.source.muted),
-                            buses=inp.buses if inp.has_audio else None, mono=inp.mono,
-                            transform=dict(inp.transform)))
+                            buses=((inp.audio_buses_saved if not inp.audio_enabled else inp.buses)
+                                   if inp.has_audio else None), mono=inp.mono,
+                            audio_enabled=bool(inp.audio_enabled), transform=dict(inp.transform)))
         return out
 
     def import_inputs(self, items: list[dict]) -> list[str]:
@@ -204,6 +206,8 @@ class SourcesMixin:
                     self.set_mono(inp, True)
                 if inp.has_audio and isinstance(it.get("buses"), int):
                     self.set_buses(inp, it["buses"])
+                if inp.has_audio and it.get("audio_enabled", True) is False:
+                    self.set_input_audio_enabled(inp, False)
                 for fd in it.get("filters") or []:
                     try:
                         from pylibobs import Filter
