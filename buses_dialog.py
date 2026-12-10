@@ -20,7 +20,7 @@ class BusesDialog(QDialog):
         grid.addWidget(QLabel("Canal"), 0, 0)
         for bus, name in enumerate(BUS_NAMES):
             grid.addWidget(QLabel(name), 0, bus + 1)
-        chans = [i for i in engine.inputs if i.has_audio]
+        chans = [i for i in engine.inputs if i.audio_enabled]
         for r, inp in enumerate(chans, 1):
             grid.addWidget(QLabel(inp.name), r, 0)
             mask = inp.buses if inp.buses is not None else 1

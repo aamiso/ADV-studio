@@ -480,7 +480,7 @@ class MainWindow(QMainWindow):
             self.tiles_row.addWidget(tile, 0, 0)  # _layout_tiles lo coloca
             if tile.video is not None:
                 tile.video.create_display()
-        if inp.has_audio:
+        if inp.audio_enabled:
             strip = AudioStrip(inp, self.engine, self.colors)
             strip.configure.connect(self.configure_input)
             strip.menu_requested.connect(self.on_tile_menu)
@@ -736,11 +736,16 @@ class MainWindow(QMainWindow):
     @safe
     def on_tile_menu(self, inp, pos) -> None:
         menu = QMenu(self)
-        if inp.has_audio:
+        if inp.audio_enabled:
             act = menu.addAction("Audio en mono (igual en los dos oídos)")
             act.setCheckable(True)
             act.setChecked(inp.mono)
             act.toggled.connect(lambda on: self.engine.set_mono(inp, on))
+        if inp.is_video and inp.has_audio:
+            if inp.audio_enabled:
+                menu.addAction("Quitar audio del mezclador", lambda: self.set_input_audio_enabled(inp, False))
+            else:
+                menu.addAction("Restaurar audio al mezclador", lambda: self.set_input_audio_enabled(inp, True))
         if inp.is_video:
             cur = self.current_scene()
             if cur is not None and self.engine.entry_for(cur, inp):
@@ -758,6 +763,27 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("Quitar input (de todas las escenas)", lambda: self.remove_input(inp))
         menu.exec(pos)
+
+    @safe
+    def set_input_audio_enabled(self, inp, enabled: bool) -> None:
+        """Quita o restaura el canal de audio de una cámara sin quitar su video."""
+        self.engine.set_input_audio_enabled(inp, enabled)
+        if enabled and inp.uid not in self.strips:
+            strip = AudioStrip(inp, self.engine, self.colors)
+            strip.configure.connect(self.configure_input)
+            strip.menu_requested.connect(self.on_tile_menu)
+            self.strips[inp.uid] = strip
+            self.mixer_row.insertWidget(self.mixer_row.count() - 1, strip)
+        elif not enabled:
+            strip = self.strips.pop(inp.uid, None)
+            if strip is not None:
+                self.mixer_row.removeWidget(strip)
+                strip.deleteLater()
+        tile = self.tiles.get(inp.uid)
+        if tile is not None and tile.bar is not None:
+            tile.bar.setVisible(bool(enabled))
+        self.mixer_hint.setVisible(not self.strips)
+        self.save()
 
     # -- capas (overlays) ---------------------------------------------------
     def _refresh_overlays(self) -> None:

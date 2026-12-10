@@ -64,7 +64,9 @@ class Input:
         self.item = None
         self.transform = {"pct": 100, "x": 0, "y": 0}
         self.filter_items = []
-        self.has_audio = False
+        self.has_audio = False       # la fuente puede producir audio
+        self.audio_enabled = False   # el canal aparece y participa en el mezclador
+        self.audio_buses_saved = None
         self.vol = 1.0   # volumen del canal (antes del master)
         self.meter = None          # VolumeMeter de libobs, solo para comparar en el log
         self.tap = None            # medidor propio (audio.LevelTap)
