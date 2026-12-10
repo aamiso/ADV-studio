@@ -41,7 +41,7 @@ sys.excepthook = _excepthook
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
-                               QInputDialog, QListWidget, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                               QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import config  # noqa: E402
@@ -239,7 +239,7 @@ class MainWindow(QMainWindow):
         root.addWidget(bar)
 
         # --- Atajos de teclado (solo en la ventana principal) ---------------
-        QShortcut(QKeySequence(Qt.Key_Enter), self, activated=self.on_cut)  # Enter del teclado numérico
+        QShortcut(QKeySequence(Qt.Key_Enter), self, activated=lambda: self.run_action("cut"))  # Enter del teclado numérico
         self._shortcuts: list[QShortcut] = []
         self._install_shortcuts()
         for n in range(1, 10):
@@ -253,11 +253,15 @@ class MainWindow(QMainWindow):
         self._shortcuts = []
         for key, seq in shortcuts.merged(self.cfg.get("shortcuts")).items():
             if seq:
-                self._shortcuts.append(QShortcut(QKeySequence(seq), self, activated=lambda k=key: self.run_action(k)))
+                self._shortcuts.append(QShortcut(QKeySequence(seq), self,
+                                                 activated=lambda k=key, s=seq: self.run_action(k, s)))
 
     @safe
-    def run_action(self, key: str) -> None:
+    def run_action(self, key: str, seq: str = "") -> None:
         if not self._engine_ok:
+            return
+        # Una tecla sin Ctrl/Alt (Enter, Espacio) no debe disparar un corte mientras se escribe en un cuadro de texto
+        if not ("Ctrl" in seq or "Alt" in seq) and isinstance(QApplication.focusWidget(), (QLineEdit, QPlainTextEdit, QSpinBox)):
             return
         e = self.engine
         if key == "cut":
@@ -584,7 +588,7 @@ class MainWindow(QMainWindow):
     # Inputs (mosaicos)
     # ==================================================================
     def _add_tile(self, inp) -> None:
-        if inp.is_video:
+        if inp.is_video and not inp.tool:  # los textos de Biblia, títulos y subtítulos no tienen mosaico
             tile = InputTile(inp, sum(1 for i in self.engine.inputs if i.is_video and i.uid in self.tiles) + 1,
                              self.engine, self.colors)
             tile.selected.connect(self.on_select_input)
@@ -618,7 +622,7 @@ class MainWindow(QMainWindow):
         g.setRowStretch(2, 1)
 
     def _renumber(self) -> None:
-        videos = [i for i in self.engine.inputs if i.is_video]
+        videos = [i for i in self.engine.inputs if i.is_video and i.uid in self.tiles]
         for i, inp in enumerate(videos, start=1):
             self.tiles[inp.uid].set_index(i)
 

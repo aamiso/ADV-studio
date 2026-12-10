@@ -204,7 +204,7 @@ class ScenesMixin:
     def ensure_default_scene(self) -> None:
         """Si no hay escenas guardadas, cada input de video pasa a ser su propia escena (como antes)."""
         if not self.scenes:
-            videos = [i for i in self.inputs if i.is_video]
+            videos = [i for i in self.inputs if i.is_video and not i.tool]
             for inp in videos:
                 self.scene_add(self.new_scene(inp.name), inp)
             if not videos:
