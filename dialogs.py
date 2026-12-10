@@ -164,8 +164,19 @@ class AddInputDialog(QDialog):
         if result == QDialog.Accepted and self._tmp is not None:
             import json
 
-            self._tmp[1].apply()
-            self.settings = json.loads(self._tmp[0].get_settings().to_json())
+            try:
+                self._tmp[1].apply()
+                self.settings = json.loads(self._tmp[0].get_settings().to_json())
+            except Exception as exc:
+                log.exception("No se pudieron aplicar las opciones del nuevo input")
+                QMessageBox.critical(
+                    self,
+                    "No se pudo agregar el input",
+                    "No se pudieron guardar las opciones de este dispositivo. "
+                    "Revisa la configuración e inténtalo de nuevo.\\n\\n"
+                    f"Detalle: {exc}",
+                )
+                return
         self._drop_tmp()
         super().done(result)
 
@@ -412,7 +423,15 @@ class PropertiesForm(QWidget):
 
     # ------------------------------------------------------------------
     def collect(self) -> dict:
-        return {name: getter() for name, getter in self._getters.items() if getter is not None}
+        values = {}
+        for name, getter in self._getters.items():
+            if getter is None:
+                continue
+            value = getter()
+            # OBSData no admite valores None.
+            if value is not None:
+                values[name] = value
+        return values
 
     def apply(self) -> bool:
         """Solo manda al motor lo que cambió (re-aplicar todo reinicia cámaras y archivos y se pega)."""
