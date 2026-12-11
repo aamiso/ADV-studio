@@ -134,12 +134,21 @@ def find_references(bible: dict, text: str, asr_conf: float = 1.0) -> list[Candi
             continue
         k, has_vs = _skip(toks, ch[1], _FILL_VS)
         vs = parse_number(toks, k)
+        implicit = False
+        if vs is None and k < len(toks) and toks[k] in _RANGE:  # "Génesis uno al doce": capítulo 1, versículos 1 al 12
+            k2, _ = _skip(toks, k + 1, _FILL_VS)
+            last = parse_number(toks, k2)
+            if last is not None and last[0] > 1:
+                vs, implicit = (1, k), True
+                toks_range = last
         if vs is None:
             i += L
             continue
         end, v2 = vs[1], None
         r = end
-        if r < len(toks) and toks[r] in _RANGE:
+        if implicit:
+            v2, end = toks_range
+        elif r < len(toks) and toks[r] in _RANGE:
             r, _ = _skip(toks, r + 1, _FILL_VS)
             rng = parse_number(toks, r)
             if rng is not None and rng[0] > vs[0]:
@@ -152,6 +161,7 @@ def find_references(bible: dict, text: str, asr_conf: float = 1.0) -> list[Candi
             score += 0.1 if book[0].isdigit() else 0
             score += 0.1 if any(t in _TRIGGER for t in toks[max(0, i - 4):i]) else 0
             score += 0.05 if v2 else 0
+            score -= 0.15 if implicit else 0
             conf = min(1.0, score) * (0.5 + 0.5 * max(0.0, min(1.0, asr_conf)))
             found.append(Candidate(p.title, round(conf, 2), " ".join(toks[i:end]), p))
         i = max(end, i + L)

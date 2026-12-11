@@ -115,6 +115,9 @@ class LayersMixin:
             t.set_source(dst)
 
     def _overlay_place(self, n: int, ov: dict) -> None:
+        if n in self._credits:  # pasaje largo con desplazamiento: su posición la lleva poll_credits
+            self._credits_place(n, max(0.0, self._credits[n]["off"]))
+            return
         s = self.overlay_settings[n]
         size = self._src_size(ov["inp"])
         ov["placed"] = (s["pos"], s["size"], size)
@@ -197,7 +200,7 @@ class LayersMixin:
     def poll_overlays(self) -> None:
         """Las cámaras y videos conocen su tamaño tarde: se vuelve a acomodar el overlay cuando cambia."""
         for n, ov in enumerate(self.overlays):
-            if ov and ov["on"]:
+            if ov and ov["on"] and n not in self._credits:
                 s = self.overlay_settings[n]
                 if ov.get("placed") != (s["pos"], s["size"], self._src_size(ov["inp"])):
                     self._overlay_place(n, ov)

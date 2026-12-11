@@ -10,6 +10,7 @@ import logging
 import time
 from pathlib import Path
 
+from core import credits
 from core.playlist import Playlist
 from core.subtitles import cue_at, parse_srt
 from core.types import TOOL_INPUT_NAMES
@@ -31,6 +32,9 @@ _STYLE = {
 }
 
 
+_STYLE_BOX = {"extents_cx": 1600, "extents_cy": 260, "valign": "center"}  # cuadro normal, tras unos créditos
+
+
 class ToolsMixin:
     def _init_tools(self) -> None:
         self.playlist = Playlist()
@@ -42,6 +46,9 @@ class ToolsMixin:
         self._sub_last: str | None = None
         self.text_style: dict = {}            # {"subs": {"size":..,"face":..,"bk_opacity":..}} lo llena main desde la config
         self._style_sent: dict = {}
+        self._credits_used: set[int] = set()  # canales cuya fuente de texto quedó con el cuadro grande
+        self._credits: dict[int, dict] = {}   # canal -> {"plan", "t0", "off"}: pasajes largos que bajan solos
+        self.credits_speed = 0.7              # líneas por segundo
 
     # -- textos en overlay ------------------------------------------------------
     def _text_input(self, tool: str):
@@ -60,9 +67,60 @@ class ToolsMixin:
         if not text.strip():
             self.hide_text(tool)
             return
-        self._text_input(tool).source.update({"text": text, **self._style_settings(tool)})
+        inp = self._text_input(tool)
+        if tool == "bible" and credits.wants_credits(text):
+            self._show_credits(ch, inp, text)
+            return
+        self._end_credits(ch)
+        inp.source.update({"text": text, **self._style_settings(tool), **(_STYLE_BOX if ch in self._credits_used else {})})
+        self._credits_used.discard(ch)
         if not self.overlay_on(ch):
             self.toggle_overlay(ch)
+
+    # -- pasajes largos: bajan solos como créditos ----------------------------------------
+    def _show_credits(self, ch: int, inp, text: str) -> None:
+        win_h = int(self.H * 0.42 / (self.W * 0.9 / 1600.0))  # la ventana ocupa ~42 % de la pantalla
+        plan = credits.make_plan(text, win_h=win_h, lines_per_s=self.credits_speed)
+        self._credits[ch] = {"plan": plan, "t0": time.monotonic(), "off": -1.0}
+        self._credits_used.add(ch)
+        inp.source.update({"text": "\n".join(plan.lines), "extents_cx": 1600, "extents_cy": plan.text_h,
+                           "valign": "top", "align": "center", **self._style_settings("bible")})
+        self._credits_place(ch, 0.0)
+        if not self.overlay_on(ch):
+            self.toggle_overlay(ch)
+
+    def _end_credits(self, ch: int) -> None:
+        if self._credits.pop(ch, None) is not None:
+            self._credits_reset(ch)
+
+    def poll_credits(self) -> None:
+        """Mover el texto un poco: llamar unas 25 veces por segundo (sale casi gratis si no hay nada)."""
+        for ch, st in self._credits.items():
+            if not self.overlay_on(ch):
+                continue
+            off = round(credits.offset(st["plan"], time.monotonic() - st["t0"]))
+            if off != st["off"]:
+                st["off"] = off
+                self._credits_place(ch, off)
+
+    def _credits_geometry(self, plan) -> tuple[float, float, float, float]:
+        """(escala, centro x, centro y, alto visible en px de pantalla) de la ventana de créditos."""
+        s = self.W * 0.9 / 1600.0
+        win = plan.win_h * s
+        return s, self.W / 2.0, self.H - self.W * 0.03 - win / 2.0, win
+
+    def _credits_place(self, ch: int, off: float) -> None:
+        st = self._credits[ch]
+        plan, item = st["plan"], self.overlays[ch]["item"]
+        s, cx, cy, _ = self._credits_geometry(plan)
+        self._place(item, {"mode": "free", "x": cx, "y": cy, "sx": s, "sy": s})
+        item.crop = (0, int(off), 0, int(max(0, plan.text_h - off - plan.win_h)))
+
+    def _credits_reset(self, ch: int) -> None:
+        ov = self.overlays[ch]
+        if ov:
+            ov["item"].crop = (0, 0, 0, 0)
+            ov["placed"] = None  # poll_overlays lo vuelve a acomodar con el tamaño normal
 
     def _style_settings(self, tool: str) -> dict:
         """Ajustes de tipografía y fondo, solo cuando cambiaron desde la última vez."""

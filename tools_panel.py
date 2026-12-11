@@ -6,8 +6,9 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFontComboBox, QSlider, QSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QSlider, QSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from core.bible import chapter_jump, load_bible, lookup, neighbor
@@ -57,6 +58,10 @@ class ToolsPanel(QTabWidget):
         self.passage = None
         self.e.text_style = host.cfg.setdefault("text_style", {})
         self.setUsesScrollButtons(True)
+        self._cred = QTimer(self)  # mueve los pasajes largos; sin créditos activos no hace casi nada
+        self._cred.setInterval(40)
+        self._cred.timeout.connect(self._poll_credits)
+        self._cred.start()
         self._build_bible()
         self.ctl = VoiceController(host, self)
         self.voice_tab, self.transcript_tab = VoiceTab(self), TranscriptTab(self)
@@ -65,6 +70,13 @@ class ToolsPanel(QTabWidget):
         self._build_titles()
         self._build_subs()
         self._build_playlist()
+
+    def _poll_credits(self) -> None:
+        try:
+            self.e.poll_credits()
+        except Exception:  # noqa: BLE001
+            log.exception("Falló el desplazamiento del pasaje")
+            self.e._credits.clear()
 
     @property
     def voice(self):
@@ -94,12 +106,20 @@ class ToolsPanel(QTabWidget):
         self.ref = QLineEdit()
         self.ref.setPlaceholderText("Juan 3:16  o  Salmos 23:1-3")
         self.ref.returnPressed.connect(lambda: self.guard(self.bible_search))
+        self.speed = QDoubleSpinBox()
+        self.speed.setRange(0.2, 2.0)
+        self.speed.setSingleStep(0.1)
+        self.speed.setSuffix(" líneas/s")
+        self.speed.setValue(float(self.host.cfg.get("credits_speed", 0.7)))
+        self.speed.valueChanged.connect(self._set_speed)
+        self.e.credits_speed = self.speed.value()
         self.verse = QPlainTextEdit()
         self.verse.setReadOnly(True)
         lay.addLayout(_row(_btn("Cargar Biblia…", lambda: self.guard(self.bible_pick)), self.bible_file))
         lay.addWidget(_note("Biblia completa compatible: descarga Spanish-json.zip de BibleAquifer y selecciónalo aquí sin extraerlo."))
         lay.addWidget(self.ref)
         lay.addWidget(self.verse, 1)
+        lay.addLayout(_row(QLabel("Velocidad si el pasaje es largo"), self.speed))
         lay.addLayout(_row(_btn("Cap. -", lambda: self.guard(lambda: self.bible_step(-1, True))),
                            _btn("Cap. +", lambda: self.guard(lambda: self.bible_step(1, True))),
                            _btn("Vers. -", lambda: self.guard(lambda: self.bible_step(-1))),
@@ -118,6 +138,10 @@ class ToolsPanel(QTabWidget):
         self.host.cfg["bible_path"] = path
         n = len(self.e.bible)
         self.bible_file.setText(f"{Path(path).name}  ({n} libros)" + ("" if n == 66 else "  aviso: se esperaban 66"))
+
+    def _set_speed(self, v: float) -> None:
+        self.e.credits_speed = v
+        self.host.cfg["credits_speed"] = v
 
     def bible_pick(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Archivo de la Biblia", "", "Biblia completa o archivo (*.zip *.json *.txt);;Todos (*)")

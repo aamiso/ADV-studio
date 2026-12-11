@@ -51,6 +51,20 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(self.refs("el salmo ciento diecinueve ciento cinco"), ["Salmos 119:105"])
         self.assertEqual(self.refs("juan tres dieciséis y en romanos ocho veintiocho"), ["Juan 3:16", "Romanos 8:28"])
 
+    def test_chapter_verse_words_and_whole_ranges(self):
+        b = mini_bible()
+        b["Génesis"] = {1: {n: f"v{n}" for n in range(1, 32)}, 4: {n: f"w{n}" for n in range(1, 27)}}
+        f = lambda t: [c.ref for c in find_references(b, t)]
+        self.assertEqual(f("Génesis capítulo cuatro versículo doce"), ["Génesis 4:12"])
+        self.assertEqual(f("génesis cuatro doce"), ["Génesis 4:12"])
+        self.assertEqual(f("génesis uno del uno al doce"), ["Génesis 1:1-12"])
+        self.assertEqual(f("Génesis capítulo uno del versículo uno al versículo doce"), ["Génesis 1:1-12"])
+        self.assertEqual(f("Génesis del uno al doce"), ["Génesis 1:1-12"])
+        weak = find_references(b, "Génesis del uno al doce")[0].confidence
+        self.assertLess(weak, find_references(b, "génesis uno del uno al doce")[0].confidence)
+        self.assertEqual(f("génesis capítulo uno"), [])
+        self.assertEqual(find_references(b, "génesis uno del uno al doce")[0].passage.v2, 12)
+
     def test_does_not_confuse_plain_numbers(self):
         for t in ["tengo tres hijos y veinte años", "juan dijo tres veces", "somos veintitrés personas", "Salmos", "capítulo tres versículo dieciséis"]:
             self.assertEqual(self.refs(t), [], t)
@@ -277,6 +291,29 @@ class PhrasesTests(unittest.TestCase):
         v.ref_to_preview(v.phrases[0].refs[0])
         self.assertEqual(len(eng.previewed), 2)
         self.assertEqual(eng.shown, [])
+
+
+class CreditsTests(unittest.TestCase):
+    def test_plan_and_offset(self):
+        from core import credits
+        text = " ".join(f"palabra{i}" for i in range(120)) + "\nGénesis 1:1-12"
+        self.assertTrue(credits.wants_credits(text))
+        self.assertFalse(credits.wants_credits("Porque de tal manera amó Dios al mundo\nJuan 3:16"))
+        p = credits.make_plan(text, win_h=400)
+        self.assertEqual(p.lines[0], "Génesis 1:1-12")          # la referencia va primero
+        self.assertTrue(p.scrolls)
+        self.assertEqual(credits.offset(p, 0), 0)
+        self.assertEqual(credits.offset(p, credits.HOLD_S), 0)  # se queda quieto al empezar
+        mid = credits.offset(p, credits.HOLD_S + 3)
+        self.assertGreater(mid, 0)
+        self.assertEqual(credits.offset(p, 1e6), p.distance)    # se detiene en el final
+        self.assertLessEqual(credits.offset(p, 1e6), p.text_h - p.win_h)
+
+    def test_short_text_does_not_scroll(self):
+        from core import credits
+        p = credits.make_plan("Jehová es mi pastor\nSalmos 23:1", win_h=400)
+        self.assertFalse(p.scrolls)
+        self.assertEqual(credits.offset(p, 100), 0)
 
 
 class RealBibleShapeTests(unittest.TestCase):

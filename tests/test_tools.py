@@ -176,6 +176,26 @@ class FakeEngine(Engine):
 
 
 class EngineTools(unittest.TestCase):
+    def test_long_passage_uses_credits_and_short_one_resets(self):
+        e = FakeEngine({})
+        placed = []
+        e._credits_place = lambda ch, off: placed.append((ch, off))
+        e._credits_reset = lambda ch: placed.append(("reset", ch))
+        long = " ".join(f"palabra{i}" for i in range(150)) + "\nGénesis 1:1-31"
+        e.show_text("bible", long)
+        self.assertIn(5, e._credits)
+        self.assertTrue(e.overlay_on(5))
+        self.assertEqual(placed[0], (5, 0.0))
+        import time
+        e._credits[5]["t0"] -= 60                      # pasó un minuto: ya bajó
+        e.poll_credits()
+        self.assertGreater(placed[-1][1], 0)
+        e.show_text("bible", "Jehová es mi pastor\nSalmos 23:1")  # uno corto: vuelve al cuadro normal
+        self.assertNotIn(5, e._credits)
+        self.assertEqual(placed[-1], ("reset", 5))
+        self.assertEqual(e.inputs[0].source.calls[-1]["extents_cy"], 260)
+
+
     def test_text_overlay_lifecycle(self):
         e = FakeEngine({})
         e.show_text("bible", "Juan 3:16")
