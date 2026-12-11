@@ -1045,17 +1045,27 @@ class MainWindow(QMainWindow):
     # ==================================================================
     @safe
     def on_settings(self, *_) -> None:
-        dlg = SettingsDialog(self.cfg, self)
+        dlg = SettingsDialog(self.cfg, self, self.tools.ctl.sources())
         if dlg.exec() != QDialog.Accepted:
             return
         old_video = (self.cfg["resolution"], self.cfg["fps"])
         self.cfg.update(dlg.values())
         self.save()
+        if dlg.start_voice:
+            self.start_voice()
         if (self.cfg["resolution"], self.cfg["fps"]) != old_video:
             QMessageBox.information(self, "Configuración guardada",
                                     "La resolución y los fotogramas se aplicarán la próxima vez que abras el programa.")
         else:
             self.flash("Configuración guardada")
+
+    @safe
+    def start_voice(self) -> None:
+        """Iniciar detección de voz (desde Configuración): empieza a escuchar y abre la pestaña Voz."""
+        self.tools.setCurrentWidget(self.tools.voice_tab)
+        self.tools.voice_tab.fill_sources()
+        self.tools.ctl.start()
+        self.tools.voice_tab.refresh({"level"})
 
     def save(self) -> None:
         if self._engine_ok:

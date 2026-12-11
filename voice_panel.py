@@ -8,8 +8,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QSlider, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
 import config
 from core import speech
@@ -41,7 +41,7 @@ def _note(text: str) -> QLabel:
 
 
 class VoiceController:
-    """Estado compartido entre las pestañas: sesión de voz, reloj de lectura y descarga del modelo."""
+    """Estado compartido: sesión de voz, reloj de lectura y descarga del modelo. La captura la inicia Configuración."""
 
     def __init__(self, host, panel) -> None:
         self.host, self.panel = host, panel
@@ -60,12 +60,53 @@ class VoiceController:
         custom = self.cfg.get("voice_model_dir")
         return Path(custom) if custom else config.config_dir() / "models" / speech.MODEL_NAME
 
-    def start(self) -> None:
+    # -- de dónde se escucha ---------------------------------------------------------
+    def sources(self) -> list[tuple[str, str]]:
+        """(clave, nombre): micrófonos del mezclador (sin abrir nada más) y dispositivos directos."""
+        out = [(f"in:{i.name}", i.name) for i in self.host.engine.inputs
+               if i.is_audio and i.audio_enabled and not i.tool] if self.host._engine_ok else []
+        out += [(f"dev:{idx}", f"Dispositivo directo: {name}") for idx, name in speech.input_devices()]
+        return out
+
+    def source_key(self) -> str | None:
+        keys = [k for k, _ in self.sources()]
+        cur = self.cfg.get("voice_input")
+        if cur in keys:
+            return cur
+        old = self.cfg.get("voice_device")  # configuración de la versión anterior
+        if old is not None and f"dev:{old}" in keys:
+            return f"dev:{old}"
+        return keys[0] if keys else None
+
+    def source_name(self) -> str:
+        key = self.source_key()
+        return dict(self.sources()).get(key, "Ninguno") if key else "Ninguno"
+
+    def start(self) -> bool:
+        """Empieza a escuchar el micrófono elegido. Devuelve False (con aviso) si no se puede."""
         s = self.session
+        key = self.source_key()
+        if key is None:
+            QMessageBox.information(self.panel, "Voz", "No hay micrófono. Agrega un input de audio o conecta un dispositivo.")
+            return False
+        if not speech.model_ready(self.model_dir()):
+            QMessageBox.information(self.panel, "Voz", "Falta el modelo de voz. En la pestaña Voz, abajo, pulsa "
+                                    "«Descargar modelo» (unos 39 MB) o «Elegir carpeta…».")
+            return False
         s.detect = self.cfg.get("voice_detect", True)
         s.live_subs = self.cfg.get("voice_live_subs", False)
-        s.start(speech.SpeechEngine(self.model_dir(), self.cfg.get("voice_device"), int(self.cfg.get("voice_sens", 50))))
+        sens = int(self.cfg.get("voice_sens", 50))
+        if s.listening:
+            s.stop()  # un solo reconocedor a la vez: nunca dos capturas
+            s.speech._thread.join(2)
+        if key.startswith("in:"):
+            inp = next((i for i in self.host.engine.inputs if i.name == key[3:]), None)
+            engine = speech.SpeechEngine(self.model_dir(), sensitivity=sens, source=inp.source)
+        else:
+            engine = speech.SpeechEngine(self.model_dir(), int(key[4:]), sens)
+        s.start(engine)
         self.timer.start()
+        return True
 
     def stop(self) -> None:
         self.session.stop()
@@ -104,81 +145,154 @@ class VoiceController:
         self.timer.start()
 
 
-class VoiceTab(QWidget):
+def _card(kind: str = "") -> tuple[QFrame, QVBoxLayout]:
+    f = QFrame()
+    f.setObjectName("card")
+    f.setProperty("kind", kind)
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(10, 8, 10, 8)
+    lay.setSpacing(6)
+    return f, lay
+
+
+def _title(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName("panelTitle")
+    return lab
+
+
+def _wrapped(text: str, name: str = "") -> QLabel:
+    lab = QLabel(text)
+    lab.setWordWrap(True)
+    lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    if name:
+        lab.setObjectName(name)
+    return lab
+
+
+class VoiceTab(QScrollArea):
+    """Monitor de voz: micrófono y estado arriba, texto en reconocimiento, referencias y textos ya reconocidos."""
+
     def __init__(self, panel) -> None:
         super().__init__()
         self.panel, self.c = panel, panel.ctl
-        cfg = self.c.cfg
-        lay = QVBoxLayout(self)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        body = QWidget()
+        self.setWidget(body)
+        lay = QVBoxLayout(body)
         lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(6)
-        self.model = QLabel()
-        self.model.setObjectName("sub")
-        self.model.setWordWrap(True)
+        lay.setSpacing(8)
+
+        # 1. micrófono y estado
+        head, hl = _card()
+        self.mic = QLabel()
+        self.mic.setObjectName("cardTitle")
+        self.mic.setWordWrap(True)
+        self.status = QLabel("Detenido")
+        self.status.setObjectName("sub")
+        self.status.setWordWrap(True)
+        self.level = QProgressBar()
+        self.level.setRange(0, 100)
+        self.level.setTextVisible(False)
+        self.level.setFixedHeight(6)
+        self.go = _btn("Iniciar escucha", self.toggle)
+        self.go.setObjectName("primary")
+        hl.addWidget(self.mic)
+        hl.addWidget(self.status)
+        hl.addWidget(self.level)
+        hl.addWidget(self.go)
+        lay.addWidget(head)
+
+        # 2. en este momento
+        lay.addWidget(_title("RECONOCIENDO AHORA"))
+        live, ll = _card("live")
+        self.now = _wrapped("", "liveText")
+        self.now.setMinimumHeight(44)
+        self.now.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        ll.addWidget(self.now)
+        lay.addWidget(live)
+        self.onair, ol = _card("onair")
+        self.onair_text = _wrapped("")
+        ol.addWidget(_title("EN PROGRAM (TEXTO DE VOZ)"))
+        ol.addWidget(self.onair_text)
+        ol.addWidget(_btn("Quitar de Program", self.unpin))
+        self.onair.hide()
+        lay.addWidget(self.onair)
+
+        # 3. referencias detectadas
+        lay.addWidget(_title("REFERENCIAS DETECTADAS"))
+        self.refs = QVBoxLayout()
+        self.refs.setSpacing(6)
+        lay.addLayout(self.refs)
+
+        # 4. textos ya reconocidos
+        lay.addWidget(_title("YA RECONOCIDO"))
+        self.phrases = QVBoxLayout()
+        self.phrases.setSpacing(6)
+        lay.addLayout(self.phrases)
+
+        # 5. opciones adicionales (al final: se llega con el desplazamiento)
+        lay.addWidget(_title("OPCIONES"))
+        opts, opl = _card()
+        self.src = QComboBox()
+        self.src.activated.connect(self.pick_source)
+        self.sens = QSlider(Qt.Horizontal)
+        self.sens.setRange(0, 100)
+        self.sens.setValue(int(self.c.cfg.get("voice_sens", 50)))
+        self.sens.valueChanged.connect(lambda v: self.c.cfg.update(voice_sens=v))
+        self.sens.sliderReleased.connect(self.panel.host.save)
+        self.detect = QCheckBox("Buscar referencias bíblicas")
+        self.detect.setChecked(bool(self.c.cfg.get("voice_detect", True)))
+        self.detect.toggled.connect(self.set_detect)
+        self.model = _note("")
         self.dl_bar = QProgressBar()
         self.dl_bar.setRange(0, 100)
         self.dl_bar.setTextVisible(False)
         self.dl_bar.setFixedHeight(6)
         self.dl_bar.hide()
-        lay.addWidget(self.model)
-        lay.addWidget(self.dl_bar)
-        lay.addLayout(_row(_btn("Descargar modelo", self.download), _btn("Elegir carpeta…", self.pick_model)))
+        opl.addWidget(QLabel("Micrófono"))
+        opl.addWidget(self.src)
+        opl.addWidget(QLabel("Sensibilidad"))
+        opl.addWidget(self.sens)
+        opl.addWidget(self.detect)
+        opl.addWidget(self.model)
+        opl.addWidget(self.dl_bar)
+        opl.addWidget(_btn("Descargar modelo", self.download))
+        opl.addWidget(_btn("Elegir carpeta del modelo…", self.pick_model))
+        lay.addWidget(opts)
+        lay.addStretch(1)
+        self.fill_sources()
+        self.refresh({"phrases", "suggestions", "transcript"})
 
-        self.mic = QComboBox()
-        self.fill_mics()
-        self.mic.currentIndexChanged.connect(lambda *_: self.c.cfg.update(voice_device=self.mic.currentData()))
-        lay.addLayout(_row(self.mic, _btn("Actualizar", self.fill_mics)))
-        self.sens = QSlider(Qt.Horizontal)
-        self.sens.setRange(0, 100)
-        self.sens.setValue(int(cfg.get("voice_sens", 50)))
-        self.sens.valueChanged.connect(lambda v: self.c.cfg.update(voice_sens=v))
-        self.sens.sliderReleased.connect(self.panel.host.save)
-        self.level = QProgressBar()
-        self.level.setRange(0, 100)
-        self.level.setTextVisible(False)
-        self.level.setFixedHeight(6)
-        lay.addLayout(_row(QLabel("Sensibilidad"), self.sens))
-        lay.addWidget(self.level)
-        self.go = _btn("Iniciar escucha", self.toggle)
-        self.status = QLabel("Detenido")
-        lay.addLayout(_row(self.go, self.status))
-        self.detect = QCheckBox("Buscar referencias bíblicas")
-        self.detect.setChecked(bool(cfg.get("voice_detect", True)))
-        self.detect.toggled.connect(self.set_detect)
-        lay.addWidget(self.detect)
-
-        self.found = QListWidget()
-        self.found.itemSelectionChanged.connect(self.preview)
-        lay.addWidget(self.found, 1)
-        lay.addLayout(_row(_btn("Confirmar y mostrar", self.confirm), _btn("Descartar", self.discard),
-                           _btn("Corregir…", self.correct)))
-        self.note = _note("")
-        lay.addWidget(self.note)
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.fill_sources()  # los micrófonos del mezclador pueden haber cambiado
         self.refresh(set())
 
-    def fill_mics(self) -> None:
-        self.mic.blockSignals(True)
-        self.mic.clear()
-        self.mic.addItem("Micrófono predeterminado", None)
-        for idx, name in speech.input_devices():
-            self.mic.addItem(name, idx)
-        self.mic.setCurrentIndex(max(self.mic.findData(self.c.cfg.get("voice_device")), 0))
-        self.mic.blockSignals(False)
+    # -- fuentes --------------------------------------------------------------------
+    def fill_sources(self) -> None:
+        self.src.clear()
+        for key, name in self.c.sources():
+            self.src.addItem(name, key)
+        self.src.setCurrentIndex(max(self.src.findData(self.c.source_key()), 0))
+
+    def pick_source(self) -> None:
+        self.c.cfg["voice_input"] = self.src.currentData()
+        self.panel.host.save()
+        if self.c.session.listening:  # cambiar de micrófono reinicia el reconocimiento, sin abrir dos a la vez
+            self.c.start()
 
     def set_detect(self, on: bool) -> None:
         self.c.cfg["voice_detect"] = on
         self.c.session.detect = on
 
-    # -- acciones ------------------------------------------------------------------
+    # -- acciones ---------------------------------------------------------------------
     def toggle(self) -> None:
         if self.c.session.listening:
             self.c.stop()
-        elif speech.model_ready(self.c.model_dir()):
-            self.panel.host.save()
-            self.c.start()
         else:
-            QMessageBox.information(self, "Voz", "Falta el modelo de voz. Pulsa «Descargar modelo» (unos 39 MB) "
-                                    "o «Elegir carpeta…» si ya lo tienes.")
+            self.c.start()
 
     def download(self) -> None:
         ask = QMessageBox.question(self, "Descargar modelo de voz",
@@ -197,55 +311,86 @@ class VoiceTab(QWidget):
             self.panel.host.save()
             self.refresh(set())
 
-    def _selected(self) -> int:
-        return self.found.currentRow()
+    def _do(self, fn) -> None:
+        self.panel.guard(lambda: (fn(), self.panel.host._refresh(), self.refresh({"pinned"})))
 
-    def preview(self) -> None:
-        i = self._selected()
-        if 0 <= i < len(self.c.session.suggestions.items):
-            self.panel.show_in_bible(self.c.session.suggestions.items[i].ref)
+    def unpin(self) -> None:
+        self._do(self.c.session.unpin)
 
-    def confirm(self) -> None:
-        i = self._selected() if self._selected() >= 0 else 0
-        if self.c.session.confirm_index(i):
+    # -- tarjetas -------------------------------------------------------------------------
+    def _clear(self, layout) -> None:
+        while layout.count():
+            w = layout.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _ref_card(self, cand) -> QFrame:
+        card, cl = _card("ref")
+        word = "alta" if cand.confidence >= 0.8 else "media" if cand.confidence >= 0.6 else "baja"
+        title = QLabel(f"{cand.ref}")
+        title.setObjectName("cardTitle")
+        badge = QLabel(f"Confianza {word}  {cand.percent}%")
+        badge.setObjectName("badge")
+        cl.addWidget(title)
+        cl.addWidget(badge)
+        preview = cand.passage.text
+        cl.addWidget(_wrapped(preview if len(preview) < 120 else preview[:117] + "…"))
+        s = self.c.session
+        cl.addLayout(_row(_btn("Pasar a Program", lambda c=cand: self._do(lambda: s.show(c))),
+                          _btn("A Preview", lambda c=cand: self._do(lambda: s.ref_to_preview(c)))))
+        cl.addLayout(_row(_btn("Corregir…", lambda c=cand: self.panel.show_in_bible(c.ref, focus=True)),
+                          _btn("Descartar", lambda c=cand: self.discard(c))))
+        return card
+
+    def _phrase_card(self, ph) -> QFrame:
+        card, cl = _card()
+        cl.addWidget(QLabel(ph.clock))
+        cl.itemAt(0).widget().setObjectName("sub")
+        cl.addWidget(_wrapped(ph.text))
+        for r in ph.refs:
+            badge = QLabel(f"Referencia: {r.ref}  ({r.percent}%)")
+            badge.setObjectName("badge")
+            cl.addWidget(badge)
+        s = self.c.session
+        cl.addLayout(_row(_btn("Pasar a Program", lambda u=ph.uid: self._do(lambda: s.send_phrase(u))),
+                          _btn("A Preview", lambda u=ph.uid: self._do(lambda: s.phrase_to_preview(u)))))
+        return card
+
+    def discard(self, cand) -> None:
+        items = self.c.session.suggestions.items
+        if cand in items:
+            self.c.session.suggestions.discard(items.index(cand))
             self.refresh({"suggestions"})
-            self.panel.host.save()
 
-    def discard(self) -> None:
-        i = self._selected()
-        if i >= 0:
-            self.c.session.suggestions.discard(i)
-            self.refresh({"suggestions"})
-
-    def correct(self) -> None:
-        i = self._selected()
-        if i >= 0:
-            self.panel.show_in_bible(self.c.session.suggestions.items[i].ref, focus=True)
-
-    # -- estado ----------------------------------------------------------------------
+    # -- estado -------------------------------------------------------------------------
     def refresh(self, changed: set) -> None:
         s = self.c.session
         ready = speech.model_ready(self.c.model_dir())
         dl = self.c.dl_thread is not None and self.c.dl_thread.is_alive()
         self.dl_bar.setVisible(dl)
         self.dl_bar.setValue(int(self.c.dl_progress * 100))
-        if self.c.dl_error:
-            self.model.setText("No se pudo descargar: " + self.c.dl_error)
-        else:
-            self.model.setText(("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
+        self.model.setText(("No se pudo descargar: " + self.c.dl_error) if self.c.dl_error
+                           else ("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
+        self.mic.setText("Micrófono: " + self.c.source_name())
         self.go.setText("Detener escucha" if s.listening else "Iniciar escucha")
         self.status.setText(s.error or s.status)
         if "level" in changed:
             self.level.setValue(int(min(1.0, s.level * 3) * 100))
-        if "suggestions" in changed or self.found.count() != len(s.suggestions.items):
-            self.found.blockSignals(True)
-            self.found.clear()
+        if "transcript" in changed:
+            self.now.setText(s.transcript.partial or "…")
+        self.onair.setVisible(s.pinned)
+        if "suggestions" in changed:
+            self._clear(self.refs)
             for c in s.suggestions.items:
-                word = "alta" if c.confidence >= 0.8 else "media" if c.confidence >= 0.6 else "baja"
-                self.found.addItem(f"{c.ref}    {c.percent}% ({word})")
-            self.found.blockSignals(False)
-        self.note.setText("" if s.confirm else "La confirmación está desactivada en Configuración: las de confianza alta "
-                                              "se muestran solas en Program.")
+                self.refs.addWidget(self._ref_card(c))
+            if not s.suggestions.items:
+                self.refs.addWidget(_note("Cuando el predicador diga una referencia (por ejemplo, Juan tres dieciséis), aparecerá aquí."))
+        if "phrases" in changed:
+            self._clear(self.phrases)
+            for ph in s.phrases[:30]:
+                self.phrases.addWidget(self._phrase_card(ph))
+            if not s.phrases:
+                self.phrases.addWidget(_note("Todavía no hay textos reconocidos."))
 
 
 class TranscriptTab(QWidget):

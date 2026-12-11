@@ -40,7 +40,7 @@ TRANSITION_BY_KEY = {k: (n, i) for k, n, i in TRANSITIONS}
 
 MAX_AUDIO_INPUTS = 32  # canales de salida 1..32 (libobs tiene 64)
 N_OVERLAYS = 8
-TOOL_INPUT_NAMES = ("Biblia (texto)", "Subtítulos (texto)", "Título (texto)")  # los usan las herramientas
+TOOL_INPUT_NAMES = ("Biblia (texto)", "Subtítulos (texto)", "Título (texto)", "Voz (texto)")  # los usan las herramientas
 OVERLAY_CHANNEL0 = 40  # canales de video 40..47 (encima del en vivo), lejos de los de audio
 
 

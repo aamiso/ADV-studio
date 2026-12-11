@@ -128,6 +128,7 @@ class FakeEngine:
         self.bible, self.shown, self.hidden, self.srt_running = mini_bible(), [], 0, False
 
     def show_text(self, tool, text): self.shown.append((tool, text))
+    def preview_text(self, text): self.previewed = getattr(self, "previewed", []) + [text]
     def hide_text(self, tool): self.hidden += 1
     def subs_running(self): return self.srt_running
 
@@ -211,6 +212,71 @@ class ModelDownloadTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 speech.download_model(d / "models2", url=bad.as_uri())
             self.assertFalse((d / "evil.txt").exists())
+
+
+class ResamplerTests(unittest.TestCase):
+    def test_44100_to_16000_keeps_length_and_tone(self):
+        import array, math
+        r = speech.Resampler(44100)
+        sig = [math.sin(2 * math.pi * 440 * n / 44100) for n in range(44100)]
+        out = b""
+        for i in range(0, 44100, 441):  # en trozos, como llega de libobs
+            a = array.array("f", sig[i:i + 441])
+            out += r.process(speech.mix_to_mono([a.tobytes(), a.tobytes()]))
+        self.assertEqual(len(out) // 2, 16000)
+        pk = max(abs(x) for x in array.array("h", out))
+        self.assertTrue(30000 < pk <= 32767)
+
+    def test_source_feed_converts_in_worker_thread(self):
+        import array
+        a = array.array("f", [0.5] * 441).tobytes()
+        got = []
+
+        class Stream:
+            def __init__(self, cb): self.cb = cb
+            def __enter__(self):
+                for _ in range(6): self.cb([a, a])
+                return self
+            def __exit__(self, *e): return False
+
+        class Rec(FakeRec):
+            def AcceptWaveform(self, data):
+                got.append(len(data))
+                return False
+            def PartialResult(self): return json.dumps({"partial": ""})
+
+        sp = speech.SpeechEngine(Path("."), recognizer_factory=Rec, stream_factory=Stream)
+        sp._resampler = speech.Resampler(44100)
+        sp.start()
+        t = time.time()
+        while len(got) < 6 and time.time() - t < 5:
+            time.sleep(0.02)
+        sp.stop(); sp._thread.join(5)
+        self.assertEqual(len(got), 6)
+        self.assertTrue(all(n > 0 for n in got))
+
+
+class PhrasesTests(unittest.TestCase):
+    def test_each_phrase_is_sent_alone_and_pins_subtitles(self):
+        v, eng, _ = run_session(live=True)
+        self.assertEqual(len(v.phrases), 1)
+        self.assertEqual([r.ref for r in v.phrases[0].refs], ["Juan 3:16"])
+        eng.shown.clear()
+        self.assertTrue(v.send_phrase(v.phrases[0].uid))
+        self.assertEqual(eng.shown, [("subs", "juan tres dieciséis")])
+        self.assertTrue(v.pinned)
+        v._live("otra cosa", 1e9)                       # los subtítulos automáticos esperan
+        self.assertEqual(len(eng.shown), 1)
+        v.unpin()
+        self.assertEqual(eng.hidden >= 1, True)
+        self.assertFalse(v.send_phrase(999))
+
+    def test_preview_does_not_touch_program(self):
+        v, eng, _ = run_session()
+        self.assertTrue(v.phrase_to_preview(v.phrases[0].uid))
+        v.ref_to_preview(v.phrases[0].refs[0])
+        self.assertEqual(len(eng.previewed), 2)
+        self.assertEqual(eng.shown, [])
 
 
 class RealBibleShapeTests(unittest.TestCase):

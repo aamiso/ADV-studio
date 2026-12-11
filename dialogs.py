@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QMessageBox, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget, QVBoxLayout,
                                QWidget)
 
 from config import STREAM_PRESETS
@@ -691,8 +691,10 @@ class SettingsDialog(QDialog):
         super().showEvent(event)
         fit_to_screen(self)
 
-    def __init__(self, cfg: dict, parent=None) -> None:
+    def __init__(self, cfg: dict, parent=None, mics: list[tuple[str, str]] | None = None) -> None:
+        """`mics`: (clave, nombre) de las fuentes de voz posibles: «in:<input>» del mezclador o «dev:<n>» directo."""
         super().__init__(parent)
+        self.start_voice = False
         self.setWindowTitle("Configuración")
         self.setMinimumWidth(500)
         self.cfg = dict(cfg)
@@ -731,9 +733,6 @@ class SettingsDialog(QDialog):
             box.setCurrentIndex(max(box.findData(int(cfg.get(key, 0))), 0))
         f1.addRow("Audio de la transmisión", self.stream_bus)
         f1.addRow("Audio de la grabación", self.rec_bus)
-        self.voice_confirm = QCheckBox("Pedir confirmación antes de mostrar en Program")
-        self.voice_confirm.setChecked(bool(cfg.get("voice_confirm", True)))
-        f1.addRow("Biblia por voz", self.voice_confirm)
         note = QLabel("La resolución y los fotogramas se aplican la próxima vez que abras el programa.")
         note.setObjectName("sub")
         note.setWordWrap(True)
@@ -772,6 +771,33 @@ class SettingsDialog(QDialog):
         f3.addRow("Guardar grabaciones en", row)
         tabs.addTab(t3, "Grabación")
 
+        # --- Audio y voz --------------------------------------------------
+        t4 = QWidget()
+        f4 = QFormLayout(t4)
+        self.voice_src = QComboBox()
+        for key, name in (mics or []):
+            self.voice_src.addItem(name, key)
+        self.voice_src.setCurrentIndex(max(self.voice_src.findData(cfg.get("voice_input")), 0))
+        f4.addRow("Micrófono para la voz", self.voice_src)
+        self.voice_sens = QSlider(Qt.Horizontal)
+        self.voice_sens.setRange(0, 100)
+        self.voice_sens.setValue(int(cfg.get("voice_sens", 50)))
+        f4.addRow("Sensibilidad", self.voice_sens)
+        self.voice_confirm = QCheckBox("Pedir confirmación antes de mostrar en Program")
+        self.voice_confirm.setChecked(bool(cfg.get("voice_confirm", True)))
+        f4.addRow("Biblia por voz", self.voice_confirm)
+        go = QPushButton("Iniciar detección de voz")
+        go.setObjectName("primary")
+        go.setEnabled(self.voice_src.count() > 0)
+        go.clicked.connect(self._start_voice)
+        f4.addRow(go)
+        hint = QLabel("Los micrófonos del mezclador se escuchan con su misma toma de audio, sin abrir el dispositivo "
+                      "otra vez. «Dispositivo directo» abre el micrófono aparte.")
+        hint.setObjectName("sub")
+        hint.setWordWrap(True)
+        f4.addRow(hint)
+        tabs.addTab(t4, "Audio y voz")
+
         buttons = QDialogButtonBox()
         ok = buttons.addButton("Guardar", QDialogButtonBox.AcceptRole)
         cancel = buttons.addButton("Cancelar", QDialogButtonBox.RejectRole)
@@ -779,6 +805,10 @@ class SettingsDialog(QDialog):
         ok.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
         lay.addWidget(buttons)
+
+    def _start_voice(self) -> None:
+        self.start_voice = True
+        self.accept()
 
     def _on_preset(self, name: str) -> None:
         url = STREAM_PRESETS.get(name, "")
@@ -799,6 +829,8 @@ class SettingsDialog(QDialog):
             "stream_bus": self.stream_bus.currentData(),
             "rec_bus": self.rec_bus.currentData(),
             "voice_confirm": self.voice_confirm.isChecked(),
+            "voice_input": self.voice_src.currentData(),
+            "voice_sens": self.voice_sens.value(),
             "stream_preset": self.preset.currentText(),
             "stream_url": self.url.text().strip(),
             "stream_key": self.key.text().strip(),

@@ -78,6 +78,18 @@ class ToolsMixin:
             out["bk_opacity"] = int(st["bk_opacity"])
         return out
 
+    def preview_text(self, text: str) -> None:
+        """Pone un texto como pantalla completa en Preview (no toca Program). Para pasarlo a Program: Corte o Efecto."""
+        name = TOOL_INPUT_NAMES[3]
+        inp = next((i for i in self.inputs if i.name == name and i.type_key == "text"), None)
+        if inp is not None and inp is self.program:
+            raise RuntimeError("El texto de voz ya está en vivo. Cambia Program antes de enviar otro a Preview.")
+        if inp is None:
+            inp = self.add_input("text", name, dict(_STYLE, text=text, extents_cx=1600, extents_cy=700))
+        else:
+            inp.source.update({"text": text})
+        self.set_preview(inp)
+
     def hide_text(self, tool: str) -> None:
         ch = TEXT_TOOLS[tool][1]
         if self.overlay_on(ch):

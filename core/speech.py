@@ -83,14 +83,94 @@ def apply_gain(data: bytes, gain: float) -> tuple[bytes, int]:
     return a.tobytes(), max((abs(s) for s in a), default=0)
 
 
+class Resampler:
+    """Convierte audio flotante mono de `rate_in` Hz a enteros de 16 bits a 16 kHz (interpolación lineal, con estado)."""
+
+    def __init__(self, rate_in: int, rate_out: int = RATE) -> None:
+        self.step = rate_in / rate_out
+        self._pos, self._prev = 0.0, 0.0
+
+    def process(self, x) -> bytes:
+        buf = [self._prev, *x]
+        n, pos, step, out = len(buf), self._pos, self.step, array.array("h")
+        while pos < n - 1:
+            i = int(pos)
+            f = pos - i
+            v = (buf[i] * (1.0 - f) + buf[i + 1] * f) * 32767.0
+            out.append(max(-32768, min(32767, int(v))))
+            pos += step
+        self._pos, self._prev = pos - (n - 1), buf[-1]
+        return out.tobytes()
+
+
+def mix_to_mono(planes: list[bytes]):
+    """Promedia los canales (listas de bytes float32) en uno solo."""
+    chans = []
+    for p in planes:
+        a = array.array("f")
+        a.frombytes(p[: len(p) // 4 * 4])
+        chans.append(a)
+    if len(chans) == 1:
+        return chans[0]
+    n = min(len(c) for c in chans)
+    return [sum(vals) / len(chans) for vals in zip(*(c[:n] for c in chans))]
+
+
+class SourceFeed:
+    """Escucha un input de audio del mezclador con la misma toma de audio de libobs que usan los medidores.
+    No abre el micrófono otra vez. El hilo de audio solo copia bytes: la conversión se hace en el hilo de voz."""
+
+    def __init__(self, source, push) -> None:
+        self.source, self.push, self.rate, self._cb = source, push, 44100, None
+
+    def __enter__(self):
+        from pylibobs._ffi import ffi, get_lib
+
+        lib = get_lib()
+        try:
+            oai = ffi.new("struct obs_audio_info *")
+            if lib.obs_get_audio_info(oai):
+                self.rate = int(oai.samples_per_sec) or 44100
+        except Exception:  # noqa: BLE001
+            pass
+
+        @ffi.callback("void(void *, obs_source_t *, const struct audio_data *, bool)")
+        def cb(_param, src, audio, _muted):
+            try:
+                frames = int(audio.frames)
+                if frames <= 0:
+                    return
+                n = 2 if int(lib.obs_source_get_speaker_layout(src)) >= 2 else 1
+                self.push([bytes(ffi.buffer(audio.data[i], frames * 4)) for i in range(n) if audio.data[i] != ffi.NULL])
+            except Exception:  # noqa: BLE001  (hilo de audio de libobs)
+                pass
+
+        self._cb = cb
+        lib.obs_source_add_audio_capture_callback(self.source._ptr, cb, ffi.NULL)
+        return self
+
+    def __exit__(self, *exc):
+        if self._cb is not None:
+            from pylibobs._ffi import ffi, get_lib
+
+            try:
+                get_lib().obs_source_remove_audio_capture_callback(self.source._ptr, self._cb, ffi.NULL)
+            finally:
+                self._cb = None
+        return False
+
+
 class SpeechEngine:
     """Eventos para la interfaz (se leen con poll()):
     ("status", texto) ("level", 0..1) ("partial", texto) ("final", texto, inicio, fin, palabras, confianza) ("error", texto)
     """
 
     def __init__(self, model_dir: Path, device: int | None = None, sensitivity: int = 50, *,
-                 recognizer_factory=None, stream_factory=None) -> None:
-        self.model_dir, self.device, self.sensitivity = Path(model_dir), device, sensitivity
+                 source=None, recognizer_factory=None, stream_factory=None) -> None:
+        """`source`: input de audio de libobs a escuchar (recomendado, no duplica el micrófono).
+        Sin `source` se abre `device` directamente con sounddevice."""
+        self.model_dir, self.device, self.sensitivity, self.source = Path(model_dir), device, sensitivity, source
+        self._resampler: Resampler | None = None
         self._rec_factory, self._stream_factory = recognizer_factory, stream_factory
         self._events: queue.Queue = queue.Queue()
         self._audio: queue.Queue = queue.Queue(maxsize=40)
@@ -137,11 +217,15 @@ class SpeechEngine:
         vosk.SetLogLevel(-1)
         rec = vosk.KaldiRecognizer(vosk.Model(str(self.model_dir)), RATE)
         rec.SetWords(True)
+        if self.source is not None:
+            feed = SourceFeed(self.source, self._callback)
+            self._resampler = Resampler(44100)  # se corrige con la frecuencia real al conectar
+            return rec, feed
         stream = sd.RawInputStream(samplerate=RATE, blocksize=BLOCK, device=self.device, channels=1, dtype="int16",
                                    callback=lambda data, frames, t, status: self._callback(bytes(data)))
         return rec, stream
 
-    def _callback(self, data: bytes) -> None:
+    def _callback(self, data) -> None:
         try:
             self._audio.put_nowait(data)  # nunca bloquea el hilo de audio: si va atrasado, descarta
         except queue.Full:
@@ -152,6 +236,8 @@ class SpeechEngine:
             self._emit("status", "Cargando modelo de voz…")
             rec, stream = self._make()
             with stream:
+                if isinstance(stream, SourceFeed):
+                    self._resampler = Resampler(stream.rate)
                 self._emit("status", "Escuchando")
                 self._loop(rec)
         except RuntimeError as exc:  # falta modelo o componente: es un aviso, no un fallo
@@ -169,6 +255,8 @@ class SpeechEngine:
                 raw = self._audio.get(timeout=0.2)
             except queue.Empty:
                 continue
+            if isinstance(raw, list):  # planos float32 de libobs -> 16 kHz, 16 bits, mono
+                raw = self._resampler.process(mix_to_mono(raw))
             data, peak = apply_gain(raw, gain_for(self.sensitivity))
             self._emit("level", peak / 32767)
             if rec.AcceptWaveform(data):

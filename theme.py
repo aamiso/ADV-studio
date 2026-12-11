@@ -49,6 +49,13 @@ QToolButton#gear:hover {{ background: {c['btn_hover']}; }}
 QPushButton#transition {{ padding: 12px 8px; font-weight: 600; }}
 
 QFrame#tile {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 6px; }}
+QFrame#card {{ background: {c['raised']}; border: 1px solid {c['border']}; border-radius: 6px; }}
+QFrame#card[kind="ref"] {{ border-color: {c['accent']}; }}
+QFrame#card[kind="live"] {{ border-left: 3px solid {c['accent']}; }}
+QFrame#card[kind="onair"] {{ border-color: {c['danger']}; }}
+QLabel#cardTitle {{ font-weight: 600; }}
+QLabel#badge {{ color: {c['accent']}; font-weight: 600; font-size: 12px; }}
+QLabel#liveText {{ font-size: 15px; }}
 QFrame#tile[state="preview"] {{ border: 2px solid {c['accent']}; }}
 QFrame#tile[state="program"] {{ border: 2px solid {c['danger']}; }}
 QFrame#videoFrame {{ background: {c['video']}; border: 2px solid {c['border']}; border-radius: 6px; }}
