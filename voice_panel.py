@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QTabWidget, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 import config
@@ -204,7 +204,7 @@ class VoiceTab(QScrollArea):
         hl.addWidget(self.mic)
         hl.addWidget(self.status)
         hl.addWidget(self.level)
-        hl.addWidget(self.go)
+        hl.addLayout(_row(self.go, _btn("Configuración", self.open_settings)))
         lay.addWidget(head)
 
         # 2. en este momento
@@ -224,24 +224,40 @@ class VoiceTab(QScrollArea):
         lay.addWidget(self.onair)
 
         # 3. referencias detectadas
-        lay.addWidget(_title("REFERENCIAS DETECTADAS"))
+        lay.addLayout(self._section("REFERENCIAS DETECTADAS", "Limpiar todo", self.clear_refs))
         self.refs = QVBoxLayout()
         self.refs.setSpacing(6)
         lay.addLayout(self.refs)
 
-        # 4. Biblia (archivo, búsqueda y navegación)
-        lay.addWidget(_title("BIBLIA"))
-        lay.addWidget(bible_box)
-
-        # 5. textos ya reconocidos
-        lay.addWidget(_title("YA RECONOCIDO"))
+        # 4. textos ya reconocidos
+        lay.addLayout(self._section("YA RECONOCIDO", "Limpiar todo", self.clear))
         self.phrases = QVBoxLayout()
         self.phrases.setSpacing(6)
         lay.addLayout(self.phrases)
 
-        # 6. opciones (al final)
-        lay.addWidget(_title("OPCIONES"))
-        opts, opl = _card()
+        # Configuración (Biblia y opciones): ventana aparte, para no llenar el panel
+        self.dlg = QDialog(panel)
+        self.dlg.setWindowTitle("Configuración de voz y Biblia")
+        self.dlg.setModal(False)  # se puede seguir usando la Biblia mientras está abierta
+        self.dlg.resize(400, 520)
+        self.dlg_tabs = QTabWidget()
+        dlay = QVBoxLayout(self.dlg)
+        dlay.setContentsMargins(8, 8, 8, 8)
+        dlay.addWidget(self.dlg_tabs)
+        bible_page = QWidget()
+        bl = QVBoxLayout(bible_page)
+        bl.setContentsMargins(10, 10, 10, 10)
+        bl.addWidget(bible_box)
+        bl.addStretch(1)
+        self.dlg_tabs.addTab(bible_page, "Biblia")
+        opts_page = QScrollArea()
+        opts_page.setFrameShape(QFrame.NoFrame)
+        opts_page.setWidgetResizable(True)
+        opts = QWidget()
+        opts_page.setWidget(opts)
+        opl = QVBoxLayout(opts)
+        opl.setContentsMargins(10, 10, 10, 10)
+        opl.setSpacing(6)
         self.src = QComboBox()
         self.src.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.src.setMinimumContentsLength(8)
@@ -269,7 +285,8 @@ class VoiceTab(QScrollArea):
         opl.addWidget(self.sens)
         opl.addWidget(self.detect)
         opl.addWidget(self.live)
-        opl.addLayout(_row(QLabel("Velocidad de pasajes largos"), panel.speed))
+        opl.addWidget(QLabel("Velocidad de pasajes largos"))
+        opl.addWidget(panel.speed)
         opl.addWidget(_title("TRANSCRIPCIÓN"))
         opl.addLayout(_row(_btn("Copiar todo", self.copy), _btn("Limpiar", self.clear)))
         opl.addLayout(_row(_btn("Guardar .txt", lambda: self.save("txt")), _btn("Guardar .srt", lambda: self.save("srt"))))
@@ -277,10 +294,33 @@ class VoiceTab(QScrollArea):
         opl.addWidget(self.model)
         opl.addWidget(self.dl_bar)
         opl.addLayout(_row(_btn("Descargar", self.download), _btn("Elegir carpeta…", self.pick_model)))
-        lay.addWidget(opts)
+        opl.addStretch(1)
+        self.dlg_tabs.addTab(opts_page, "Opciones")
         lay.addStretch(1)
         self.fill_sources()
         self.refresh({"phrases", "suggestions", "transcript"})
+
+    def _section(self, title: str, label: str, slot) -> QHBoxLayout:
+        """Título de sección con un botón pequeño a la derecha."""
+        b = QPushButton(label)
+        b.setObjectName("small")
+        b.setFocusPolicy(Qt.NoFocus)
+        b.clicked.connect(lambda *_: slot())
+        row = QHBoxLayout()
+        row.addWidget(_title(title), 1)
+        row.addWidget(b)
+        return row
+
+    def open_settings(self, tab: str = "") -> None:
+        if tab == "biblia":
+            self.dlg_tabs.setCurrentIndex(0)
+        self.dlg.show()
+        self.dlg.raise_()
+        self.dlg.activateWindow()
+
+    def clear_refs(self) -> None:
+        self.c.session.suggestions.clear()
+        self.refresh({"suggestions"})
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -348,8 +388,7 @@ class VoiceTab(QScrollArea):
     def clear(self) -> None:
         self.c.session.transcript.clear()
         self.c.session.phrases.clear()
-        self.c.session.suggestions.clear()
-        self.refresh({"phrases", "suggestions", "transcript"})
+        self.refresh({"phrases", "transcript"})
 
     def save(self, kind: str) -> None:
         t = self.c.session.transcript

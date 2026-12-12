@@ -83,7 +83,7 @@ class ToolsPanel(QTabWidget):
         self.guard(self.bible_search)
         if focus:
             self.setCurrentWidget(self.voice_tab)
-            self.voice_tab.ensureWidgetVisible(self.bible_box)
+            self.voice_tab.open_settings("biblia")
             self.ref.setFocus()
 
     def guard(self, fn):
