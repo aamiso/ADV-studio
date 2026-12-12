@@ -47,6 +47,7 @@ QPushButton#live[on="true"] {{ background: {c['danger']}; color: #ffffff; border
 QToolButton#gear {{ border: none; background: transparent; padding: 3px; }}
 QToolButton#gear:hover {{ background: {c['btn_hover']}; }}
 QPushButton#transition {{ padding: 12px 8px; font-weight: 600; }}
+QPushButton#small {{ padding: 5px 6px; }}
 
 QFrame#tile {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 6px; }}
 QFrame#card {{ background: {c['raised']}; border: 1px solid {c['border']}; border-radius: 6px; }}

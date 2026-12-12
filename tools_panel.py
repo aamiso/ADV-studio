@@ -1,4 +1,4 @@
-"""Panel de herramientas de producción: Biblia, Títulos, Subtítulos y Lista de reproducción."""
+"""Panel de herramientas de producción: detección de voz con Biblia, Títulos y Lista de reproducción."""
 
 from __future__ import annotations
 
@@ -7,14 +7,11 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QSlider, QSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 from core.bible import chapter_jump, load_bible, lookup, neighbor
-from core.layers import OVERLAY_POSITIONS
-from core.types import TOOL_INPUT_NAMES
-from voice_panel import TranscriptTab, VoiceController, VoiceTab
+from voice_panel import VoiceController, VoiceTab
 
 log = logging.getLogger("adv.tools")
 
@@ -64,11 +61,9 @@ class ToolsPanel(QTabWidget):
         self._cred.start()
         self._build_bible()
         self.ctl = VoiceController(host, self)
-        self.voice_tab, self.transcript_tab = VoiceTab(self), TranscriptTab(self)
-        self.addTab(self.voice_tab, "Voz")
-        self.addTab(self.transcript_tab, "Dictado")
+        self.voice_tab = VoiceTab(self, self.bible_box)
+        self.addTab(self.voice_tab, "Detección de voz")
         self._build_titles()
-        self._build_subs()
         self._build_playlist()
 
     def _poll_credits(self) -> None:
@@ -83,11 +78,12 @@ class ToolsPanel(QTabWidget):
         return self.ctl.session
 
     def show_in_bible(self, ref: str, focus: bool = False) -> None:
-        """Carga una referencia en el visor de la pestaña Biblia (no la muestra en Program)."""
+        """Carga una referencia en el visor de la Biblia (no la muestra en Program)."""
         self.ref.setText(ref)
         self.guard(self.bible_search)
         if focus:
-            self.setCurrentIndex(0)
+            self.setCurrentWidget(self.voice_tab)
+            self.voice_tab.ensureWidgetVisible(self.bible_box)
             self.ref.setFocus()
 
     def guard(self, fn):
@@ -100,9 +96,13 @@ class ToolsPanel(QTabWidget):
 
     # ---------------------------------------------------------------- Biblia
     def _build_bible(self) -> None:
-        lay = _tab(self, "Biblia")
+        self.bible_box = QWidget()
+        lay = QVBoxLayout(self.bible_box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
         self.bible_file = QLabel("Sin Biblia cargada")
         self.bible_file.setObjectName("sub")
+        self.bible_file.setWordWrap(True)
         self.ref = QLineEdit()
         self.ref.setPlaceholderText("Juan 3:16  o  Salmos 23:1-3")
         self.ref.returnPressed.connect(lambda: self.guard(self.bible_search))
@@ -115,16 +115,15 @@ class ToolsPanel(QTabWidget):
         self.e.credits_speed = self.speed.value()
         self.verse = QPlainTextEdit()
         self.verse.setReadOnly(True)
+        self.verse.setFixedHeight(110)
         lay.addLayout(_row(_btn("Cargar Biblia…", lambda: self.guard(self.bible_pick)), self.bible_file))
-        lay.addWidget(_note("Biblia completa compatible: descarga Spanish-json.zip de BibleAquifer y selecciónalo aquí sin extraerlo."))
         lay.addWidget(self.ref)
-        lay.addWidget(self.verse, 1)
-        lay.addLayout(_row(QLabel("Velocidad si el pasaje es largo"), self.speed))
+        lay.addWidget(self.verse)
         lay.addLayout(_row(_btn("Cap. -", lambda: self.guard(lambda: self.bible_step(-1, True))),
                            _btn("Cap. +", lambda: self.guard(lambda: self.bible_step(1, True))),
                            _btn("Vers. -", lambda: self.guard(lambda: self.bible_step(-1))),
                            _btn("Vers. +", lambda: self.guard(lambda: self.bible_step(1)))))
-        lay.addLayout(_row(_btn("Mostrar", lambda: self.guard(self.bible_show)),
+        lay.addLayout(_row(_btn("Mostrar en Program", lambda: self.guard(self.bible_show)),
                            _btn("Ocultar", lambda: self.e.hide_text("bible"))))
         path = self.host.cfg.get("bible_path")
         if path and Path(path).is_file():
@@ -225,59 +224,6 @@ class ToolsPanel(QTabWidget):
             self.t2.setText(self.host.cfg["titles"][r][1])
             self.title_show()
 
-    # ------------------------------------------------------------ Subtítulos
-    def _build_subs(self) -> None:
-        lay = _tab(self, "Subtítulos")
-        self.subs_file = QLabel("Sin archivo .srt")
-        self.subs_file.setObjectName("sub")
-        self.subs_clock = QLabel("00:00")
-        self.manual = QLineEdit()
-        self.manual.setPlaceholderText("Texto suelto para mostrar ahora")
-        lay.addLayout(_row(_btn("Cargar .srt…", lambda: self.guard(self.subs_pick)), self.subs_file))
-        lay.addLayout(_row(_btn("Iniciar", lambda: self.guard(self.e.subs_start)),
-                           _btn("Pausar", self.e.subs_pause), _btn("Detener", self.e.subs_stop), self.subs_clock))
-        lay.addWidget(self.manual)
-        lay.addLayout(_row(_btn("Mostrar", lambda: self.guard(lambda: self.e.show_text("subs", self.manual.text()))),
-                           _btn("Ocultar", lambda: self.e.hide_text("subs"))))
-        st = self.host.cfg.setdefault("text_style", {}).setdefault("subs", {})
-        self.sz = QSpinBox()
-        self.sz.setRange(20, 120)
-        self.sz.setValue(int(st.get("size", 56)))
-        self.face = QFontComboBox()
-        self.face.setCurrentFont(QFont(st.get("face", "Segoe UI")))
-        self.bk = QSlider(Qt.Horizontal)
-        self.bk.setRange(0, 100)
-        self.bk.setValue(int(st.get("bk_opacity", 65)))
-        self.pos = QComboBox()
-        for key, label in OVERLAY_POSITIONS:
-            self.pos.addItem(label, key)
-        self.pos.setCurrentIndex(max(self.pos.findData(st.get("pos", "b")), 0))
-        for w, sig in ((self.sz, self.sz.valueChanged), (self.face, self.face.currentFontChanged),
-                       (self.bk, self.bk.valueChanged), (self.pos, self.pos.currentIndexChanged)):
-            sig.connect(lambda *_: self.guard(self.subs_style))
-        lay.addLayout(_row(QLabel("Tamaño"), self.sz, self.face))
-        lay.addLayout(_row(QLabel("Fondo"), self.bk, self.pos))
-        lay.addStretch(1)
-        lay.addWidget(_note("El archivo .srt se reproduce con su propio reloj: pulsa Iniciar cuando empiece el audio. "
-                            "Los subtítulos automáticos desde la voz todavía no existen."))
-
-    def subs_style(self) -> None:
-        """Tamaño, tipografía, fondo y posición del overlay de subtítulos (sirven para .srt y para voz)."""
-        self.e.text_style["subs"] = {"size": self.sz.value(), "face": self.face.currentFont().family(),
-                                     "bk_opacity": self.bk.value(), "pos": self.pos.currentData()}
-        if any(i.name == TOOL_INPUT_NAMES[1] for i in self.e.inputs):  # si aún no existe, toma la posición al crearse
-            self.e.set_overlay_options(6, pos=self.pos.currentData())
-        if self.e.text_visible("subs"):  # se ve el cambio al instante
-            inp = self.e._text_input("subs")
-            inp.source.update(self.e._style_settings("subs"))
-        self.host.save()
-
-    def subs_pick(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Archivo de subtítulos", "", "Subtítulos (*.srt);;Todos (*)")
-        if path:
-            n = self.e.subs_load(path)
-            self.subs_file.setText(f"{Path(path).name}  ({n} líneas)")
-
     # --------------------------------------------------------------- Lista
     def _build_playlist(self) -> None:
         lay = _tab(self, "Lista")
@@ -327,10 +273,7 @@ class ToolsPanel(QTabWidget):
         self.host._refresh()
 
     def tick(self) -> None:
-        """Una vez por segundo: reloj de subtítulos y fila que suena."""
-        if self.e.subs_running() or self._last == -2:
-            c = int(self.e.subs_clock())
-            self.subs_clock.setText(f"{c // 60:02d}:{c % 60:02d}")
+        """Una vez por segundo: marca en la lista el video que suena."""
         i = self.e.playlist.index if self.e.playlist.active else -1
         if i != self._last:
             self._last = i

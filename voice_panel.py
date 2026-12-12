@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
-                               QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
+                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 import config
 from core import speech
@@ -20,7 +20,9 @@ log = logging.getLogger("adv.voice")
 
 def _btn(text: str, slot) -> QPushButton:
     b = QPushButton(text)
+    b.setObjectName("small")
     b.setFocusPolicy(Qt.NoFocus)
+    b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # el botón se ajusta al panel; nunca lo ensancha
     b.clicked.connect(lambda *_: slot())
     return b
 
@@ -37,6 +39,7 @@ def _note(text: str) -> QLabel:
     lab = QLabel(text)
     lab.setObjectName("sub")
     lab.setWordWrap(True)
+    lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
     return lab
 
 
@@ -119,7 +122,6 @@ class VoiceController:
         was_listening = s.listening
         changed = s.poll()
         self.panel.voice_tab.refresh(changed)
-        self.panel.transcript_tab.refresh(changed)
         downloading = self.dl_thread is not None and self.dl_thread.is_alive()
         if not was_listening and not s.listening and not downloading:  # un último turno recoge "Detenido"
             self.timer.stop()
@@ -150,8 +152,8 @@ def _card(kind: str = "") -> tuple[QFrame, QVBoxLayout]:
     f.setObjectName("card")
     f.setProperty("kind", kind)
     lay = QVBoxLayout(f)
-    lay.setContentsMargins(10, 8, 10, 8)
-    lay.setSpacing(6)
+    lay.setContentsMargins(8, 6, 8, 6)
+    lay.setSpacing(4)
     return f, lay
 
 
@@ -164,6 +166,7 @@ def _title(text: str) -> QLabel:
 def _wrapped(text: str, name: str = "") -> QLabel:
     lab = QLabel(text)
     lab.setWordWrap(True)
+    lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
     lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
     if name:
         lab.setObjectName(name)
@@ -171,33 +174,33 @@ def _wrapped(text: str, name: str = "") -> QLabel:
 
 
 class VoiceTab(QScrollArea):
-    """Monitor de voz: micrófono y estado arriba, texto en reconocimiento, referencias y textos ya reconocidos."""
+    """Detección de voz: micrófono y estado arriba, texto en reconocimiento, referencias, Biblia y textos ya
+    reconocidos. Lo que sobra queda abajo, en Opciones, y se llega con el desplazamiento vertical."""
 
-    def __init__(self, panel) -> None:
+    def __init__(self, panel, bible_box: QWidget) -> None:
         super().__init__()
         self.panel, self.c = panel, panel.ctl
+        self.setFrameShape(QFrame.NoFrame)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         body = QWidget()
         self.setWidget(body)
         lay = QVBoxLayout(body)
         lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(8)
+        lay.setSpacing(6)
 
         # 1. micrófono y estado
         head, hl = _card()
         self.mic = QLabel()
         self.mic.setObjectName("cardTitle")
         self.mic.setWordWrap(True)
-        self.status = QLabel("Detenido")
-        self.status.setObjectName("sub")
-        self.status.setWordWrap(True)
+        self.mic.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+        self.status = _note("Detenido")
         self.level = QProgressBar()
         self.level.setRange(0, 100)
         self.level.setTextVisible(False)
-        self.level.setFixedHeight(6)
+        self.level.setFixedHeight(5)
         self.go = _btn("Iniciar escucha", self.toggle)
-        self.go.setObjectName("primary")
         hl.addWidget(self.mic)
         hl.addWidget(self.status)
         hl.addWidget(self.level)
@@ -208,7 +211,7 @@ class VoiceTab(QScrollArea):
         lay.addWidget(_title("RECONOCIENDO AHORA"))
         live, ll = _card("live")
         self.now = _wrapped("", "liveText")
-        self.now.setMinimumHeight(44)
+        self.now.setMinimumHeight(34)
         self.now.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         ll.addWidget(self.now)
         lay.addWidget(live)
@@ -226,16 +229,22 @@ class VoiceTab(QScrollArea):
         self.refs.setSpacing(6)
         lay.addLayout(self.refs)
 
-        # 4. textos ya reconocidos
+        # 4. Biblia (archivo, búsqueda y navegación)
+        lay.addWidget(_title("BIBLIA"))
+        lay.addWidget(bible_box)
+
+        # 5. textos ya reconocidos
         lay.addWidget(_title("YA RECONOCIDO"))
         self.phrases = QVBoxLayout()
         self.phrases.setSpacing(6)
         lay.addLayout(self.phrases)
 
-        # 5. opciones adicionales (al final: se llega con el desplazamiento)
+        # 6. opciones (al final)
         lay.addWidget(_title("OPCIONES"))
         opts, opl = _card()
         self.src = QComboBox()
+        self.src.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.src.setMinimumContentsLength(8)
         self.src.activated.connect(self.pick_source)
         self.sens = QSlider(Qt.Horizontal)
         self.sens.setRange(0, 100)
@@ -245,25 +254,37 @@ class VoiceTab(QScrollArea):
         self.detect = QCheckBox("Buscar referencias bíblicas")
         self.detect.setChecked(bool(self.c.cfg.get("voice_detect", True)))
         self.detect.toggled.connect(self.set_detect)
+        self.live = QCheckBox("Subtítulos automáticos en Program")
+        self.live.setChecked(bool(self.c.cfg.get("voice_live_subs", False)))
+        self.live.toggled.connect(self.set_live)
         self.model = _note("")
         self.dl_bar = QProgressBar()
         self.dl_bar.setRange(0, 100)
         self.dl_bar.setTextVisible(False)
-        self.dl_bar.setFixedHeight(6)
+        self.dl_bar.setFixedHeight(5)
         self.dl_bar.hide()
         opl.addWidget(QLabel("Micrófono"))
         opl.addWidget(self.src)
         opl.addWidget(QLabel("Sensibilidad"))
         opl.addWidget(self.sens)
         opl.addWidget(self.detect)
+        opl.addWidget(self.live)
+        opl.addLayout(_row(QLabel("Velocidad de pasajes largos"), panel.speed))
+        opl.addWidget(_title("TRANSCRIPCIÓN"))
+        opl.addLayout(_row(_btn("Copiar todo", self.copy), _btn("Limpiar", self.clear)))
+        opl.addLayout(_row(_btn("Guardar .txt", lambda: self.save("txt")), _btn("Guardar .srt", lambda: self.save("srt"))))
+        opl.addWidget(_title("MODELO DE VOZ"))
         opl.addWidget(self.model)
         opl.addWidget(self.dl_bar)
-        opl.addWidget(_btn("Descargar modelo", self.download))
-        opl.addWidget(_btn("Elegir carpeta del modelo…", self.pick_model))
+        opl.addLayout(_row(_btn("Descargar", self.download), _btn("Elegir carpeta…", self.pick_model)))
         lay.addWidget(opts)
         lay.addStretch(1)
         self.fill_sources()
         self.refresh({"phrases", "suggestions", "transcript"})
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.widget().setMaximumWidth(self.viewport().width())  # el contenido nunca es más ancho que el panel
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -313,6 +334,32 @@ class VoiceTab(QScrollArea):
 
     def _do(self, fn) -> None:
         self.panel.guard(lambda: (fn(), self.panel.host._refresh(), self.refresh({"pinned"})))
+
+    def set_live(self, on: bool) -> None:
+        self.c.cfg["voice_live_subs"] = on
+        self.c.session.live_subs = on
+        if not on:
+            self.c.session._live_text = ""
+            self.panel.host.engine.hide_text("subs")
+
+    def copy(self) -> None:
+        QGuiApplication.clipboard().setText("\n".join(p.text for p in reversed(self.c.session.phrases)))
+
+    def clear(self) -> None:
+        self.c.session.transcript.clear()
+        self.c.session.phrases.clear()
+        self.c.session.suggestions.clear()
+        self.refresh({"phrases", "suggestions", "transcript"})
+
+    def save(self, kind: str) -> None:
+        t = self.c.session.transcript
+        if not t.segments:
+            QMessageBox.information(self, "Transcripción", "Todavía no hay texto para guardar.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Guardar transcripción", f"transcripcion.{kind}",
+                                              "Subtítulos (*.srt)" if kind == "srt" else "Texto (*.txt)")
+        if path:
+            Path(path).write_text(t.srt() if kind == "srt" else "\n".join(x.text for x in t.segments), encoding="utf-8")
 
     def unpin(self) -> None:
         self._do(self.c.session.unpin)
@@ -379,6 +426,7 @@ class VoiceTab(QScrollArea):
         if "transcript" in changed:
             self.now.setText(s.transcript.partial or "…")
         self.onair.setVisible(s.pinned)
+        self.onair_text.setText(s.pinned_text)
         if "suggestions" in changed:
             self._clear(self.refs)
             for c in s.suggestions.items:
@@ -387,57 +435,7 @@ class VoiceTab(QScrollArea):
                 self.refs.addWidget(_note("Cuando el predicador diga una referencia (por ejemplo, Juan tres dieciséis), aparecerá aquí."))
         if "phrases" in changed:
             self._clear(self.phrases)
-            for ph in s.phrases[:30]:
+            for ph in s.phrases[:20]:
                 self.phrases.addWidget(self._phrase_card(ph))
             if not s.phrases:
                 self.phrases.addWidget(_note("Todavía no hay textos reconocidos."))
-
-
-class TranscriptTab(QWidget):
-    def __init__(self, panel) -> None:
-        super().__init__()
-        self.panel, self.c = panel, panel.ctl
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(6)
-        self.view = QPlainTextEdit()
-        self.view.setReadOnly(True)
-        self.live = QCheckBox("Subtítulos automáticos en Program")
-        self.live.setChecked(bool(self.c.cfg.get("voice_live_subs", False)))
-        self.live.toggled.connect(self.set_live)
-        lay.addWidget(self.view, 1)
-        lay.addWidget(self.live)
-        lay.addLayout(_row(_btn("Limpiar", self.clear), _btn("Copiar", self.copy)))
-        lay.addLayout(_row(_btn("Guardar .txt", lambda: self.save("txt")), _btn("Guardar .srt", lambda: self.save("srt"))))
-        lay.addWidget(_note("Funciona sin buscar versículos. Los subtítulos usan el overlay 7 (ver pestaña Subtítulos)."))
-
-    def set_live(self, on: bool) -> None:
-        self.c.cfg["voice_live_subs"] = on
-        self.c.session.live_subs = on
-        if not on:
-            self.c.session._live_text = ""
-            self.panel.host.engine.hide_text("subs")
-
-    def refresh(self, changed: set) -> None:
-        if "transcript" in changed:
-            self.view.setPlainText(self.c.session.transcript.text())
-            bar = self.view.verticalScrollBar()
-            bar.setValue(bar.maximum())
-
-    def clear(self) -> None:
-        self.c.session.transcript.clear()
-        self.view.clear()
-
-    def copy(self) -> None:
-        QGuiApplication.clipboard().setText(self.c.session.transcript.text())
-
-    def save(self, kind: str) -> None:
-        t = self.c.session.transcript
-        if not t.segments:
-            QMessageBox.information(self, "Transcripción", "Todavía no hay texto para guardar.")
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Guardar transcripción", f"transcripcion.{kind}",
-                                              "Subtítulos (*.srt)" if kind == "srt" else "Texto (*.txt)")
-        if path:
-            Path(path).write_text(t.srt() if kind == "srt" else "\n".join(s.text for s in t.segments),
-                                  encoding="utf-8")

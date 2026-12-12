@@ -48,6 +48,7 @@ class VoiceSession:
         self.engine, self.speech = engine, speech
         self.transcript, self.suggestions = Transcript(), Suggestions()
         self.phrases: list[Phrase] = []    # más reciente primero
+        self.pinned_text = ""
         self.pinned = False                # un texto enviado a mano está en Program: los subtítulos automáticos esperan
         self._uid = 0
         self.status, self.error, self.level = "Detenido", "", 0.0
@@ -81,7 +82,7 @@ class VoiceSession:
         ph = next((p for p in self.phrases if p.uid == uid), None)
         if ph is None:
             return False
-        self.pinned, self._live_text = True, ""
+        self.pinned, self._live_text, self.pinned_text = True, "", ph.text
         self.engine.show_text("subs", "\n".join(wrap_lines(ph.text)[:4]))
         return True
 
