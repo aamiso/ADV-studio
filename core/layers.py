@@ -18,6 +18,7 @@ OVERLAY_POSITIONS = [
     ("tl", "Arriba izquierda"), ("t", "Arriba centro"), ("tr", "Arriba derecha"),
     ("l", "Izquierda"), ("r", "Derecha"),
     ("bl", "Abajo izquierda"), ("b", "Abajo centro"), ("br", "Abajo derecha"),
+    ("custom", "Personalizada"),  # x, y = centro como fracción de la pantalla (0 a 1)
 ]
 DEFAULT_OVERLAY = {"pos": "full", "size": 40, "key": "fade", "ms": 500}
 
@@ -31,6 +32,12 @@ def clean_overlay_settings(data) -> list[dict]:
         s = dict(DEFAULT_OVERLAY)
         if d.get("pos") in keys:
             s["pos"] = d["pos"]
+        if s["pos"] == "custom" or "x" in d:
+            try:
+                s["x"] = max(0.0, min(1.0, float(d.get("x", 0.5))))
+                s["y"] = max(0.0, min(1.0, float(d.get("y", 0.85))))
+            except (TypeError, ValueError):
+                s["x"], s["y"] = 0.5, 0.85
         if d.get("key") in TRANSITION_BY_KEY:
             s["key"] = d["key"]
         try:
@@ -42,7 +49,7 @@ def clean_overlay_settings(data) -> list[dict]:
     return out
 
 
-def overlay_rect(pos: str, size_pct: float, W: int, H: int, sw: int, sh: int):
+def overlay_rect(pos: str, size_pct: float, W: int, H: int, sw: int, sh: int, x: float = 0.5, y: float = 0.85):
     """(cx, cy, w, h) en píxeles del lienzo. None = pantalla completa (o fuente sin tamaño todavía)."""
     if pos == "full" or sw <= 0 or sh <= 0:
         return None
@@ -50,6 +57,8 @@ def overlay_rect(pos: str, size_pct: float, W: int, H: int, sw: int, sh: int):
     h = w * sh / sw
     if h > H:
         h, w = float(H), H * sw / sh
+    if pos == "custom":
+        return x * W, y * H, w, h
     m = W * 0.03
     cx = W / 2.0 if pos in ("center", "t", "b") else (m + w / 2 if pos in ("l", "tl", "bl") else W - m - w / 2)
     cy = H / 2.0 if pos in ("center", "l", "r") else (m + h / 2 if pos in ("t", "tl", "tr") else H - m - h / 2)
@@ -120,13 +129,37 @@ class LayersMixin:
             return
         s = self.overlay_settings[n]
         size = self._src_size(ov["inp"])
-        ov["placed"] = (s["pos"], s["size"], size)
-        r = overlay_rect(s["pos"], s["size"], self.W, self.H, *size)
+        ov["placed"] = self._pkey(n, ov)
+        psz = self._plate_size(ov)
+        xy = (s.get("x", 0.5), s.get("y", 0.85))
+        if psz and size[0] > 0:  # título con fondo: el fondo manda en posición y ancho, el texto va centrado encima
+            r = overlay_rect(s["pos"], s["size"], self.W, self.H, *psz, *xy)
+            if r is None:
+                self._place(ov["plate"], {"pct": 100, "x": 0, "y": 0})
+                self._place(ov["item"], {"pct": 100, "x": 0, "y": 0})
+            else:
+                cx, cy, w, h = r
+                self._place(ov["plate"], {"mode": "free", "x": cx, "y": cy, "sx": w / psz[0], "sy": h / psz[1]})
+                k = w / size[0]
+                self._place(ov["item"], {"mode": "free", "x": cx, "y": cy, "sx": k, "sy": k})
+            return
+        r = overlay_rect(s["pos"], s["size"], self.W, self.H, *size, *xy)
         if r is None:
             self._place(ov["item"], {"pct": 100, "x": 0, "y": 0})
         else:
             cx, cy, w, h = r
             self._place(ov["item"], {"mode": "free", "x": cx, "y": cy, "sx": w / size[0], "sy": h / size[1]})
+
+    def _plate_size(self, ov: dict):
+        """Tamaño del fondo del título si lo hay y ya lo conoce libobs; si no, None."""
+        if not ov.get("plate"):
+            return None
+        sz = self._src_size(ov["plate_inp"])
+        return sz if sz[0] > 0 and sz[1] > 0 else None
+
+    def _pkey(self, n: int, ov: dict) -> tuple:
+        s = self.overlay_settings[n]
+        return (s["pos"], s["size"], s.get("x"), s.get("y"), self._src_size(ov["inp"]), self._plate_size(ov))
 
     # -- uso ---------------------------------------------------------------------
     def clear_overlay(self, n: int) -> None:
@@ -137,6 +170,8 @@ class LayersMixin:
             return
         get_lib().obs_set_output_source(self._channel(n), ffi.NULL)
         try:
+            if ov.get("plate"):
+                ov["plate"].remove()
             ov["item"].remove()
             ov["scene"].release()
             if ov.get("t") is not None:
@@ -202,5 +237,5 @@ class LayersMixin:
         for n, ov in enumerate(self.overlays):
             if ov and ov["on"] and n not in self._credits:
                 s = self.overlay_settings[n]
-                if ov.get("placed") != (s["pos"], s["size"], self._src_size(ov["inp"])):
+                if ov.get("placed") != self._pkey(n, ov):
                     self._overlay_place(n, ov)

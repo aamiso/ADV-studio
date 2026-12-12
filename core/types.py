@@ -40,7 +40,7 @@ TRANSITION_BY_KEY = {k: (n, i) for k, n, i in TRANSITIONS}
 
 MAX_AUDIO_INPUTS = 32  # canales de salida 1..32 (libobs tiene 64)
 N_OVERLAYS = 8
-TOOL_INPUT_NAMES = ("Biblia (texto)", "Subtítulos (texto)", "Título (texto)", "Voz (texto)")  # los usan las herramientas
+TOOL_INPUT_NAMES = ("Biblia (texto)", "Subtítulos (texto)", "Título (texto)", "Voz (texto)", "Título (fondo)")  # los usan las herramientas
 OVERLAY_CHANNEL0 = 40  # canales de video 40..47 (encima del en vivo), lejos de los de audio
 
 
@@ -58,7 +58,9 @@ class Input:
     @property
     def tool(self) -> bool:
         """Texto interno de Biblia, títulos o subtítulos: no se muestra como una fuente más."""
-        return self.type_key == "text" and self.name in TOOL_INPUT_NAMES
+        if self.type_key == "text":
+            return self.name in TOOL_INPUT_NAMES[:4]
+        return self.type_key in ("image", "video") and self.name == TOOL_INPUT_NAMES[4]  # fondo del título
 
     def __init__(self, uid: int, type_key: str, name: str, source) -> None:
         self.uid = uid

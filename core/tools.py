@@ -32,6 +32,16 @@ _STYLE = {
 }
 
 
+def abgr(hexcolor: str, default: int) -> int:
+    """'#rrggbb' -> entero ABGR opaco que usa text_gdiplus. Si no se entiende, el valor por defecto."""
+    try:
+        h = hexcolor.lstrip("#")
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        return 0xFF000000 | b << 16 | g << 8 | r
+    except (ValueError, AttributeError, IndexError):
+        return default
+
+
 _STYLE_BOX = {"extents_cx": 1600, "extents_cy": 260, "valign": "center"}  # cuadro normal, tras unos créditos
 
 
@@ -56,9 +66,13 @@ class ToolsMixin:
         inp = next((i for i in self.inputs if i.name == name and i.type_key == "text"), None)
         if inp is None:
             inp = self.add_input("text", name, dict(_STYLE, text=""))
-            self.set_overlay_options(ch, pos=(self.text_style.get(tool) or {}).get("pos", pos), size=size, key=key, ms=ms)
+            st = self.text_style.get(tool) or {}
+            self.set_overlay_options(ch, pos=st.get("pos", pos), size=st.get("size_pct", size), key=key, ms=ms,
+                                     **({"x": st["x"], "y": st["y"]} if "x" in st and "y" in st else {}))
         if self.overlay_input(ch) is not inp:
             self.set_overlay(ch, inp)
+            if tool == "title":
+                self.sync_plate()
         return inp
 
     def show_text(self, tool: str, text: str) -> None:
@@ -134,7 +148,70 @@ class ToolsMixin:
                                **({"face": st["face"]} if st.get("face") else {}))
         if "bk_opacity" in st:
             out["bk_opacity"] = int(st["bk_opacity"])
+        if st.get("color"):
+            out["color"] = abgr(st["color"], _STYLE["color"])
+        if st.get("bk_color"):
+            out["bk_color"] = abgr(st["bk_color"], _STYLE["bk_color"]) & 0xFFFFFF
         return out
+
+    def apply_text_style(self, tool: str) -> None:
+        """Aplica ya la tipografía, la posición y el fondo guardados en text_style (para que se vea al cambiar)."""
+        name, ch, pos, size, key, ms = TEXT_TOOLS[tool]
+        st = self.text_style.get(tool) or {}
+        inp = self._text_input(tool)
+        self.set_overlay_options(ch, pos=st.get("pos", pos), size=st.get("size_pct", size),
+                                 **({"x": st["x"], "y": st["y"]} if "x" in st and "y" in st else {}))
+        self._style_sent.pop(tool, None)
+        up = self._style_settings(tool)
+        if up:
+            inp.source.update(up)
+        if tool == "title":
+            self.sync_plate()
+
+    def sync_plate(self) -> None:
+        """Fondo del título (PNG, GIF o video): un item debajo del texto dentro del overlay del título."""
+        ch = TEXT_TOOLS["title"][1]
+        ov = self.overlays[ch]
+        if not ov:
+            return
+        path = (self.text_style.get("title") or {}).get("plate", "")
+        if not path:
+            if ov.get("plate"):
+                self._drop_plate(ov)
+            return
+        if ov.get("plate") and ov.get("plate_path") == path:
+            return
+        if ov.get("plate"):
+            self._drop_plate(ov)
+        name = TOOL_INPUT_NAMES[4]
+        vid = path.lower().endswith((".mp4", ".mov", ".webm", ".mkv", ".avi", ".gif", ".m4v"))
+        want = "video" if vid else "image"
+        inp = next((i for i in self.inputs if i.name == name), None)
+        if inp is not None and inp.type_key != want:
+            self.remove_input(inp)
+            inp = None
+        settings = ({"local_file": path, "is_local_file": True, "looping": True} if vid else {"file": path})
+        if inp is None:
+            inp = self.add_input(want, name, settings)
+        else:
+            inp.source.update(settings)
+        item = ov["scene"].add(inp.source)
+        item.order_position = 0
+        ov.update(plate=item, plate_inp=inp, plate_path=path, placed=None)
+        self._overlay_place(ch, ov)
+
+    def _drop_plate(self, ov: dict) -> None:
+        try:
+            ov["plate"].remove()
+        except Exception:
+            log.exception("Error quitando el fondo del título")
+        inp = ov.get("plate_inp")
+        ov.update(plate=None, plate_inp=None, plate_path=None, placed=None)
+        if inp is not None and inp in self.inputs:
+            try:
+                self.remove_input(inp)
+            except Exception:
+                log.exception("Error liberando el fondo del título")
 
     def preview_text(self, text: str) -> None:
         """Pone un texto como pantalla completa en Preview (no toca Program). Para pasarlo a Program: Corte o Efecto."""

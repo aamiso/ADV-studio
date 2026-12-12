@@ -9,13 +9,48 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QTabWidget, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
-                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
+                               QListWidget, QProgressBar, QPushButton, QStackedWidget, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 import config
 from core import speech
 from core.voice import VoiceSession
 
 log = logging.getLogger("adv.voice")
+
+
+class _SideTabs(QWidget):
+    """Lista de secciones a la izquierda y la página elegida a la derecha (misma API que QTabWidget)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.list = QListWidget()
+        self.list.setFixedWidth(150)
+        self.stack = QStackedWidget()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.list)
+        lay.addWidget(self.stack, 1)
+        self.list.currentRowChanged.connect(self.stack.setCurrentIndex)
+
+    def addTab(self, w, label: str) -> None:
+        self.insertTab(self.stack.count(), w, label)
+
+    def insertTab(self, i: int, w, label: str) -> None:
+        self.stack.insertWidget(i, w)
+        self.list.insertItem(i, label)
+        if self.list.currentRow() < 0:
+            self.list.setCurrentRow(0)
+
+    def indexOf(self, w) -> int:
+        return self.stack.indexOf(w)
+
+    def removeTab(self, i: int) -> None:
+        if i >= 0:
+            self.list.takeItem(i)
+            self.stack.removeWidget(self.stack.widget(i))
+
+    def setCurrentIndex(self, i: int) -> None:
+        self.list.setCurrentRow(i)
 
 
 def _btn(text: str, slot) -> QPushButton:
@@ -239,8 +274,8 @@ class VoiceTab(QScrollArea):
         self.dlg = QDialog(panel)
         self.dlg.setWindowTitle("Configuración de voz y Biblia")
         self.dlg.setModal(False)  # se puede seguir usando la Biblia mientras está abierta
-        self.dlg.resize(400, 520)
-        self.dlg_tabs = QTabWidget()
+        self.dlg.resize(620, 560)
+        self.dlg_tabs = _SideTabs()  # menú vertical a la izquierda, como vMix
         dlay = QVBoxLayout(self.dlg)
         dlay.setContentsMargins(8, 8, 8, 8)
         dlay.addWidget(self.dlg_tabs)
@@ -296,6 +331,8 @@ class VoiceTab(QScrollArea):
         opl.addLayout(_row(_btn("Descargar", self.download), _btn("Elegir carpeta…", self.pick_model)))
         opl.addStretch(1)
         self.dlg_tabs.addTab(opts_page, "Opciones")
+        self._style_pages: list = []
+        self.rebuild_style_pages()
         lay.addStretch(1)
         self.fill_sources()
         self.refresh({"phrases", "suggestions", "transcript"})
@@ -310,6 +347,22 @@ class VoiceTab(QScrollArea):
         row.addWidget(_title(title), 1)
         row.addWidget(b)
         return row
+
+    def rebuild_style_pages(self) -> None:
+        """Páginas de texto de la Biblia y de los títulos (van entre 'Biblia' y 'Opciones')."""
+        from text_style_page import StylePage
+
+        for w in self._style_pages:
+            self.dlg_tabs.removeTab(self.dlg_tabs.indexOf(w))
+            w.deleteLater()
+        self._style_pages = []
+        for i, (tool, label) in enumerate((("bible", "Texto de la Biblia"), ("title", "Títulos"))):
+            sc = QScrollArea()
+            sc.setFrameShape(QFrame.NoFrame)
+            sc.setWidgetResizable(True)
+            sc.setWidget(StylePage(self.panel, tool))
+            self.dlg_tabs.insertTab(1 + i, sc, label)
+            self._style_pages.append(sc)
 
     def open_settings(self, tab: str = "") -> None:
         if tab == "biblia":
