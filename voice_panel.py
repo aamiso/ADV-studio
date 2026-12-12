@@ -365,8 +365,9 @@ class VoiceTab(QScrollArea):
             self._style_pages.append(sc)
 
     def open_settings(self, tab: str = "") -> None:
-        if tab == "biblia":
-            self.dlg_tabs.setCurrentIndex(0)
+        i = {"biblia": 0, "titulos": 2}.get(tab)
+        if i is not None:
+            self.dlg_tabs.setCurrentIndex(i)
         self.dlg.show()
         self.dlg.raise_()
         self.dlg.activateWindow()
@@ -524,10 +525,10 @@ class VoiceTab(QScrollArea):
             for c in s.suggestions.items:
                 self.refs.addWidget(self._ref_card(c))
             if not s.suggestions.items:
-                self.refs.addWidget(_note("Cuando el predicador diga una referencia (por ejemplo, Juan tres dieciséis), aparecerá aquí."))
+                self.refs.addWidget(_note("Sin referencias"))
         if "phrases" in changed:
             self._clear(self.phrases)
             for ph in s.phrases[:20]:
                 self.phrases.addWidget(self._phrase_card(ph))
             if not s.phrases:
-                self.phrases.addWidget(_note("Todavía no hay textos reconocidos."))
+                self.phrases.addWidget(_note("Sin textos"))

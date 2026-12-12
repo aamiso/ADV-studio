@@ -134,7 +134,6 @@ class StylePage(QWidget):
         self._timer.timeout.connect(self.apply)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
-        lay.addWidget(QLabel("Arrastra la caja para moverla. La esquina azul cambia el tamaño."))
         lay.addWidget(self.cv)
         self.font = QFontComboBox()
         self.font.setCurrentFont(QFont(self.cv.face))
@@ -157,7 +156,7 @@ class StylePage(QWidget):
             lay.addWidget(QLabel(label))
             lay.addWidget(w)
         if tool == "title":
-            lay.addWidget(QLabel("Imagen o video de fondo (PNG, GIF, MP4, WEBM, MOV). El MP3 es solo audio, no tiene imagen."))
+            lay.addWidget(QLabel("Fondo (PNG, GIF o video)"))
             self.plate_lbl = QLabel("")
             self.plate_lbl.setWordWrap(True)
             row = QHBoxLayout()

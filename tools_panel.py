@@ -189,12 +189,12 @@ class ToolsPanel(QTabWidget):
         self.t_list.itemDoubleClicked.connect(lambda *_: self.guard(self.title_from_list))
         lay.addWidget(self.t1)
         lay.addWidget(self.t2)
+        lay.addLayout(_row(_btn("Configuración", lambda: self.voice_tab.open_settings("titulos"))))
         lay.addLayout(_row(_btn("Mostrar", lambda: self.guard(self.title_show)),
                            _btn("Ocultar", lambda: self.e.hide_text("title")),
                            _btn("Guardar", lambda: self.guard(self.title_save)),
                            _btn("Quitar", lambda: self.guard(self.title_remove))))
         lay.addWidget(self.t_list, 1)
-        lay.addWidget(_note("Doble clic en uno guardado lo muestra. Sale abajo a la izquierda sobre Program."))
 
     def _title_text(self) -> str:
         return "\n".join(x for x in (self.t1.text().strip(), self.t2.text().strip()) if x)
