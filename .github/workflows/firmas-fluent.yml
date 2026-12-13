@@ -16,19 +16,16 @@ jobs:
         env: {QT_QPA_PLATFORM: offscreen}
         run: |
           python - <<'PY'
-          import inspect, fluent_blue as f
-          for n in ["Button","PrimaryButton","IconButton","Card","Sidebar","SidebarItem","Tabs","Switch","Slider","Panel","NavigationBar","Text","ThemeManager","DesignTokens","Stack"]:
-              o = getattr(f, n, None)
-              print("==", n, inspect.signature(o) if o else "NO EXISTE")
-              for m in ("add","add_tab","add_item","addTab","add_page","set_current","set_theme","icon","get_icon"):
-                  if o is not None and hasattr(o, m):
-                      try: print("   .%s%s" % (m, inspect.signature(getattr(o, m))))
-                      except Exception: print("   .%s" % m)
-          print("== Sidebar doc:", (f.Sidebar.__doc__ or "")[:400])
-          print("== Tabs doc:", (f.Tabs.__doc__ or "")[:400])
-          print("== SidebarItem:", inspect.signature(f.SidebarItem))
-          print("== exports con icon:", [n for n in dir(f) if "icon" in n.lower()])
-          import fluent_blue.icons as ic
-          print("== icons module:", [n for n in dir(ic) if not n.startswith("_")][:40])
-          import fluent_blue.compatibility.qt as q
+          import inspect, fluent_blue as f, pkgutil
+          print("== exports icon:", [n for n in dir(f) if "icon" in n.lower()])
+          print("== submodulos:", [m.name for m in pkgutil.walk_packages(f.__path__, "fluent_blue.") if "icon" in m.name.lower()])
+          import importlib
+          for m in [m.name for m in pkgutil.walk_packages(f.__path__, "fluent_blue.") if "icon" in m.name.lower()]:
+              mod = importlib.import_module(m)
+              names = [n for n in dir(mod) if not n.startswith("_")]
+              print("==", m, names[:30])
+              for n in names:
+                  o = getattr(mod, n)
+                  if isinstance(o, (dict, list, tuple, set, frozenset)) and len(o) > 20:
+                      print("   ", n, len(o), sorted(o)[:200] if not isinstance(o, dict) else sorted(o.keys())[:200])
           PY
