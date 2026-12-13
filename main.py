@@ -296,7 +296,7 @@ class MainWindow(QMainWindow):
     def _rail(self) -> QWidget:
         rail = QFrame()
         rail.setObjectName("rail")
-        rail.setFixedWidth(232)
+        rail.setFixedWidth(208)
         lay = QVBoxLayout(rail)
         lay.setContentsMargins(14, 16, 14, 14)
         lay.setSpacing(4)
@@ -364,7 +364,7 @@ class MainWindow(QMainWindow):
             b = QPushButton(str(n + 1))
             b.setObjectName("live")
             b.setFocusPolicy(Qt.NoFocus)
-            b.setFixedWidth(34)
+            b.setFixedWidth(30)
             b.setToolTip(f"Overlay {n + 1}: clic = mostrar/ocultar · clic derecho = elegir fuente y ajustes")
             b.setContextMenuPolicy(Qt.CustomContextMenu)
             b.clicked.connect(lambda _=False, n=n: self.on_overlay(n))
@@ -372,10 +372,13 @@ class MainWindow(QMainWindow):
             h.addWidget(b)
             self.overlay_btns.append(b)
         self.overlay_info = self._label("Ninguno activo", "sub")
+        self.overlay_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.overlay_info.setMinimumWidth(70)
         h.addWidget(self.overlay_info)
         return bar
 
     def _build_ui_new(self) -> None:
+        self.setMinimumSize(1180, 680)  # con la barra lateral y el panel derecho, el centro necesita este ancho
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -586,7 +589,7 @@ class MainWindow(QMainWindow):
         new = fluent_ui.on()
         outer = QFrame()
         outer.setObjectName("dock" if new else "mixer")
-        outer.setFixedWidth(350 if new else 330)
+        outer.setFixedWidth(330)
         ov = QVBoxLayout(outer)
         ov.setContentsMargins(*((14, 16, 14, 14) if new else (0, 0, 0, 0)))
         ov.setSpacing(12 if new else 0)

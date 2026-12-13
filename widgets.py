@@ -313,7 +313,7 @@ class _StripBase(QFrame):
         super().__init__(parent)
         self.setObjectName("strip" if fluent_ui.on() else "tile")
         self.setProperty("state", "")
-        self.setFixedWidth(68)
+        self.setFixedWidth(78 if fluent_ui.on() else 68)
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(4, 5, 4, 5)
         self.lay.setSpacing(3)

@@ -26,7 +26,7 @@ else:
     app.setStyleSheet(theme.build_qss(dark))
     colors = theme.colors(dark)
 win = m.MainWindow(cfg, inputs, colors)
-win.resize(1366, 820)
+win.resize(1366, 820)  # la ventana nueva exige mínimo 1180 de ancho
 win.show()
 
 
