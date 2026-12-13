@@ -79,6 +79,10 @@ QFrame#videoFrame[role="program"] {{ border-color: {c['danger']}; }}
 QFrame#mixer {{ background: {c['panel']}; border-left: 1px solid {c['border']}; }}
 QFrame#biblePanel {{ background: transparent; border-top: 1px solid {c['border']}; }}
 QFrame#bottomBar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; }}
+QFrame#productionBar {{ background: {c['panel']}; border-bottom: 1px solid {c['border']}; }}
+QMenuBar {{ background: {c['panel']}; color: {c['text']}; border-bottom: 1px solid {c['border']}; padding: 2px 6px; }}
+QMenuBar::item {{ padding: 4px 10px; background: transparent; border-radius: 4px; }}
+QMenuBar::item:selected {{ background: {c['raised']}; }}
 
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QFontComboBox {{
     background: {c['field']}; border: {bw} solid {c['border']}; border-radius: 6px; padding: 5px 8px; {w}
