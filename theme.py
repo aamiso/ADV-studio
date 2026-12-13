@@ -231,9 +231,12 @@ QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QFontComboBox {{
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: rgba(255,255,255,120); }}
 QListWidget {{ background: rgba(0,0,0,80); border: 1px solid rgba(255,255,255,30); }}
 QListWidget::item:hover {{ background: rgba(255,255,255,14); }}
-QListWidget::item:selected {{ background: rgba(255,255,255,30); color: {c['text']}; }}
+QListWidget::item:selected {{ background: rgba(255,255,255,34); color: {c['text']}; border: 1px solid rgba(255,255,255,70); }}
 QTabWidget::pane {{ background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,28); }}
 QFrame#strip, QFrame#tile {{ background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,32); }}
+QFrame#tile:hover, QFrame#strip:hover {{ background: rgba(255,255,255,16); border-color: rgba(255,255,255,70); }}
+QFrame#tile[state="preview"]:hover {{ border-color: {c['accent']}; }}
+QFrame#tile[state="program"]:hover {{ border-color: {c['danger']}; }}
 QFrame#card {{ background: rgba(255,255,255,10); border: 1px solid rgba(255,255,255,32); }}
 QMenu {{ background: rgba(26,26,32,248); border: 1px solid rgba(255,255,255,44); }}
 QMenu::item:selected {{ background: rgba(255,255,255,26); }}
