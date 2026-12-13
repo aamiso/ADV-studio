@@ -27,30 +27,29 @@ jobs:
 
       - name: 2. Simulacro de instalación (no instala nada)
         run: |
-          pip install --dry-run --report plan.json "fluent-blue[pyside6]==0.2.0" -r requirements.txt
+          pip install --dry-run --report plan.json "fluent-blue==0.2.0" -r requirements.txt
           python - <<'PY'
           import json
           r = json.load(open("plan.json"))
           items = [(i["metadata"]["name"], i["metadata"]["version"]) for i in r["install"]]
           print("Pip instalaría:", items)
-          for i in r["install"]:
-              print(i["metadata"]["name"], "pide:", i["metadata"].get("requires_dist"))
           names = {n.lower().replace("_", "-") for n, _ in items}
           bad = names & {"pyside6", "pyside6-addons", "pyside6-essentials", "shiboken6", "pyqt6", "pyqt6-qt6"}
           if bad:
-              print("CONFLICTO: el paquete quiere instalar/cambiar:", sorted(bad))
-              raise SystemExit(1)
+              print("CONFLICTO:", sorted(bad)); raise SystemExit(1)
           print("Sin conflictos con PySide6, Qt ni shiboken6")
           PY
 
-      - name: 3. Instalar Fluent Blue
+      - name: 3. Instalar solo fluent-blue==0.2.0
         run: |
-          pip install "fluent-blue[pyside6]==0.2.0"
+          pip install "fluent-blue==0.2.0"
           pip freeze | sort > despues.txt
           echo "=== Diferencias (< antes, > después) ==="
           diff antes.txt despues.txt || true
+          pip show -f fluent-blue | head -20
+          pip list 2>/dev/null | grep -i -E "pyside6|shiboken" || true
 
-      - name: 4. Comprobar que PySide6 y Qt no cambiaron
+      - name: 4. Versiones de PySide6 y Qt, e importación
         run: |
           python - <<'PY'
           import PySide6, shiboken6, fluent_blue
@@ -62,6 +61,58 @@ jobs:
           PY
           a=$(grep -i -E "^(pyside6|shiboken6)" antes.txt); b=$(grep -i -E "^(pyside6|shiboken6)" despues.txt)
           [ "$a" = "$b" ] && echo "PySide6, Qt y shiboken6 iguales" || { echo "CAMBIARON:"; echo "$a"; echo "$b"; exit 1; }
+
+      - name: 4b. Componentes sin PySide6 Addons (informativo)
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python - <<'PY'
+          import inspect, sys, traceback
+          import fluent_blue
+          from fluent_blue.compatibility.qt import QApplication
+          from fluent_blue import ThemeManager
+          app = QApplication([])
+          ThemeManager.set_theme("dark")
+          ok, fail, skip = [], [], []
+          for name in sorted(n for n in dir(fluent_blue) if not n.startswith("_")):
+              obj = getattr(fluent_blue, name)
+              if not inspect.isclass(obj):
+                  continue
+              try:
+                  w = obj()
+                  if hasattr(w, "show"): w.show()
+                  app.processEvents()
+                  ok.append(name)
+              except TypeError as e:
+                  skip.append((name, "pide argumentos: " + str(e)[:70]))
+              except Exception as e:
+                  fail.append((name, type(e).__name__ + ": " + str(e)[:90]))
+          print("FUNCIONAN sin argumentos (%d):" % len(ok), ", ".join(ok))
+          print("PIDEN ARGUMENTOS (%d):" % len(skip))
+          for n, m in skip: print("  ", n, "-", m)
+          print("FALLAN (%d):" % len(fail))
+          for n, m in fail: print("  ", n, "-", m)
+          mods = sorted(m for m in sys.modules if m.startswith("PySide6.Qt"))
+          print("Módulos Qt cargados:", mods)
+          PY
+
+      - name: 4c. Iconos SVG cargan (informativo)
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python - <<'PY'
+          import pathlib, fluent_blue
+          from PySide6.QtGui import QGuiApplication
+          from PySide6.QtSvg import QSvgRenderer
+          app = QGuiApplication([])
+          root = pathlib.Path(fluent_blue.__file__).parent
+          svgs = list(root.rglob("*.svg"))
+          bad = [p.name for p in svgs if not QSvgRenderer(str(p)).isValid()]
+          print("SVG encontrados:", len(svgs), "| inválidos:", len(bad), bad[:10])
+          print("Otros recursos:", sorted({p.suffix for p in root.rglob("*") if p.is_file()}))
+          PY
 
       - name: 5. Pruebas existentes
         run: python -m unittest discover -s tests
