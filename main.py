@@ -164,6 +164,8 @@ class MainWindow(QMainWindow):
 
         self.status = QLabel("Iniciando el motor…")
         self.status.setObjectName("sub")
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status.setMinimumWidth(80)
         h.addWidget(self.status, 1)
 
         self.perf = QLabel("")
