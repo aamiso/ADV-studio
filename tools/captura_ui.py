@@ -55,3 +55,4 @@ print("captura guardada:", out, "| motor:", getattr(win, "_engine_ok", None), "|
 os._exit(0)
 # (se vuelve a lanzar la comparación)
 # relanzar
+# relanzar 2

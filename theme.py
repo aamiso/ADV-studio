@@ -170,12 +170,13 @@ QPushButton:focus, QToolButton:focus {{ border-color: {c['accent']}; }}
 QPushButton:disabled, QToolButton:disabled {{ color: {c['sub']}; background: {c['panel']}; }}
 QPushButton:checked, QToolButton:checked {{ background: {c['accent']}; color: {c['on_accent']}; border-color: {c['accent']}; }}
 QPushButton#primary {{ background: {c['accent']}; color: {c['on_accent']}; border: 2px solid {c['accent']}; }}
-QPushButton#live {{ background: {c['card']}; }}
+QPushButton#live {{ background: {c['card']}; padding: 6px 0; }}
 QPushButton#live[on="true"] {{ background: {c['danger']}; color: #ffffff; border-color: {c['danger']}; }}
 QPushButton#transition {{ padding: 10px 8px; font-weight: 700; }}
 QToolButton#gear {{ border: none; background: transparent; padding: 3px; }}
 QToolButton#gear:hover {{ background: {c['btn_hover']}; }}
 QPushButton#small {{ padding: 5px 6px; }}
+QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
 QPushButton#rec, QPushButton#stream {{ padding: 7px 16px; border-radius: 10px; min-height: 22px; }}
 QPushButton#rec[on="true"], QPushButton#stream[on="true"] {{ background: {c['danger']}; color: #ffffff; border-color: {c['danger']}; }}
 QPushButton#stream {{ background: {c['accent']}; border-color: {c['accent']}; color: {c['on_accent']}; }}
