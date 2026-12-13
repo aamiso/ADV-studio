@@ -1,0 +1,41 @@
+name: Firmas Fluent Blue
+on:
+  workflow_dispatch:
+  push:
+    branches: [integracion/fluent-blue]
+    paths: [.github/workflows/firmas-fluent.yml]
+jobs:
+  firmas:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - shell: bash
+        run: pip install "PySide6-Essentials==6.9.3" "fluent-blue==0.2.0"
+      - shell: bash
+        env: {QT_QPA_PLATFORM: offscreen}
+        run: |
+          python - <<'PY'
+          import inspect, fluent_blue as f
+          from fluent_blue.compatibility.qt import QApplication
+          app = QApplication([])
+          tm = f.ThemeManager
+          print("TM:", [n for n in dir(tm) if not n.startswith("_")])
+          f.ThemeManager.set_theme("dark")
+          th = tm.current() if hasattr(tm, "current") else None
+          print("theme obj:", type(th), [n for n in dir(th) if not n.startswith("_")][:60] if th else None)
+          try:
+              print("tokens:", dict(list(th.tokens.items())[:200]) if hasattr(th, "tokens") else None)
+          except Exception as e: print("tokens err", e)
+          print("DT:", [n for n in dir(f.DesignTokens) if not n.startswith("_")])
+          for n in ["Button","Card","Switch","Slider","Tabs","Sidebar","Panel","Input","ComboBox","SpinBox","Checkbox","ProgressBar","Modal"]:
+              c = getattr(f, n); w = c()
+              mo = w.metaObject()
+              sig = []
+              k = mo
+              while k is not None and not k.className().startswith("Q"):
+                  sig += [bytes(k.method(i).methodSignature()).decode() for i in range(k.methodOffset(), k.methodCount()) if k.method(i).methodType().name == "Signal"]
+                  k = k.superClass()
+              print("==", n, [b.__name__ for b in c.__mro__[:4]], "signals:", sig, "| styleSheet len:", len(w.styleSheet()))
+          print("app qss len:", len(app.styleSheet()))
+          PY
