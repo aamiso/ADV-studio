@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
 
 import config  # noqa: E402
 import fluent_ui  # noqa: E402
+import glass  # noqa: E402
 import sysmon  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
@@ -263,8 +264,7 @@ class MainWindow(QMainWindow):
         return b
 
     def _top_bar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("topBar")
+        bar = glass.GlassFrame(radius=0, light=False, edge="bottom", alpha=205)
         bar.setFixedHeight(56)
         h = QHBoxLayout(bar)
         h.setContentsMargins(16, 8, 16, 8)
@@ -294,8 +294,7 @@ class MainWindow(QMainWindow):
         return bar
 
     def _rail(self) -> QWidget:
-        rail = QFrame()
-        rail.setObjectName("rail")
+        rail = glass.GlassFrame(radius=0, light=False, edge="right", alpha=175)
         rail.setFixedWidth(208)
         lay = QVBoxLayout(rail)
         lay.setContentsMargins(14, 16, 14, 14)
@@ -317,8 +316,7 @@ class MainWindow(QMainWindow):
         return rail
 
     def _transition_bar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("bar")
+        bar = glass.GlassFrame()
         v = QVBoxLayout(bar)
         v.setContentsMargins(14, 8, 14, 8)
         v.setSpacing(8)
@@ -388,7 +386,7 @@ class MainWindow(QMainWindow):
 
     def _build_ui_new(self) -> None:
         self.setMinimumSize(1240, 700)  # con la barra lateral y el panel derecho, el centro necesita este ancho
-        central = QWidget()
+        central = glass.Backdrop()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
@@ -421,8 +419,7 @@ class MainWindow(QMainWindow):
         cl.addLayout(top, 1)
         cl.addWidget(self._transition_bar())
 
-        inputs = QFrame()
-        inputs.setObjectName("bar")
+        inputs = glass.GlassFrame()
         il = QVBoxLayout(inputs)
         il.setContentsMargins(14, 10, 14, 10)
         il.setSpacing(6)
@@ -596,15 +593,14 @@ class MainWindow(QMainWindow):
 
     def _mixer_panel(self) -> QWidget:
         new = fluent_ui.on()
-        outer = QFrame()
-        outer.setObjectName("dock" if new else "mixer")
+        outer = glass.GlassFrame(radius=0, light=False, edge="left", alpha=175) if new else QFrame()
+        if not new:
+            outer.setObjectName("mixer")
         outer.setFixedWidth(330)
         ov = QVBoxLayout(outer)
         ov.setContentsMargins(*((14, 16, 14, 14) if new else (0, 0, 0, 0)))
         ov.setSpacing(12 if new else 0)
-        panel = QFrame() if new else QWidget()
-        if new:
-            panel.setObjectName("mixerCard")
+        panel = glass.GlassFrame() if new else QWidget()
         panel.setFixedHeight(280 if new else 268)
         ov.addWidget(panel)
         bible = QFrame()
