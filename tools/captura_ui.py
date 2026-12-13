@@ -53,3 +53,4 @@ if "--motor" in sys.argv:  # agrega entradas de ejemplo para ver mosaicos y mezc
 win.grab().save(out)
 print("captura guardada:", out, "| motor:", getattr(win, "_engine_ok", None), "| diseño nuevo:", hasattr(m, "apply_style"), flush=True)
 os._exit(0)
+# (se vuelve a lanzar la comparación)
