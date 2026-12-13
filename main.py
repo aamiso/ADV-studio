@@ -264,7 +264,7 @@ class MainWindow(QMainWindow):
         return b
 
     def _top_bar(self) -> QWidget:
-        bar = glass.GlassFrame(radius=0, light=False, edge="bottom", alpha=205)
+        bar = QWidget()  # sin fondo ni línea: se ve el fondo común
         bar.setFixedHeight(56)
         h = QHBoxLayout(bar)
         h.setContentsMargins(16, 8, 16, 8)
@@ -294,7 +294,7 @@ class MainWindow(QMainWindow):
         return bar
 
     def _rail(self) -> QWidget:
-        rail = glass.GlassFrame(radius=0, light=False, edge="right", alpha=175)
+        rail = QWidget()
         rail.setFixedWidth(208)
         lay = QVBoxLayout(rail)
         lay.setContentsMargins(14, 16, 14, 14)
@@ -593,7 +593,7 @@ class MainWindow(QMainWindow):
 
     def _mixer_panel(self) -> QWidget:
         new = fluent_ui.on()
-        outer = glass.GlassFrame(radius=0, light=False, edge="left", alpha=175) if new else QFrame()
+        outer = QWidget() if new else QFrame()
         if not new:
             outer.setObjectName("mixer")
         outer.setFixedWidth(330)

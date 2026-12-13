@@ -65,3 +65,4 @@ os._exit(0)
 # (se vuelve a lanzar la comparación)
 # relanzar
 # relanzar 2
+# relanzar capturas
