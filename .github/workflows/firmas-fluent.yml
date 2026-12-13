@@ -16,26 +16,27 @@ jobs:
         env: {QT_QPA_PLATFORM: offscreen}
         run: |
           python - <<'PY'
-          import inspect, fluent_blue as f
+          import re, fluent_blue as f
           from fluent_blue.compatibility.qt import QApplication
           app = QApplication([])
           tm = f.ThemeManager
-          print("TM:", [n for n in dir(tm) if not n.startswith("_")])
-          f.ThemeManager.set_theme("dark")
-          th = tm.current() if hasattr(tm, "current") else None
-          print("theme obj:", type(th), [n for n in dir(th) if not n.startswith("_")][:60] if th else None)
+          tm.set_theme("dark")
+          q = app.styleSheet()
+          print("QSS_LEN", len(q))
+          print("SELECTORS_START")
+          for m in re.finditer(r"([^{}]+)\{", q):
+              print("SEL:", " ".join(m.group(1).split())[:170])
+          print("SELECTORS_END")
+          print("TOKENS_START")
           try:
-              print("tokens:", dict(list(th.tokens.items())[:200]) if hasattr(th, "tokens") else None)
+              t = tm.tokens()
+              print(type(t))
+              print(t if isinstance(t, dict) else [n for n in dir(t) if not n.startswith("_")])
           except Exception as e: print("tokens err", e)
-          print("DT:", [n for n in dir(f.DesignTokens) if not n.startswith("_")])
-          for n in ["Button","Card","Switch","Slider","Tabs","Sidebar","Panel","Input","ComboBox","SpinBox","Checkbox","ProgressBar","Modal"]:
-              c = getattr(f, n); w = c()
-              mo = w.metaObject()
-              sig = []
-              k = mo
-              while k is not None and not k.className().startswith("Q"):
-                  sig += [bytes(k.method(i).methodSignature()).decode() for i in range(k.methodOffset(), k.methodCount()) if k.method(i).methodType().name == "Signal"]
-                  k = k.superClass()
-              print("==", n, [b.__name__ for b in c.__mro__[:4]], "signals:", sig, "| styleSheet len:", len(w.styleSheet()))
-          print("app qss len:", len(app.styleSheet()))
+          for n in ("surface","background","bg","primary","accent","border","text","text-primary"):
+              try: print("color", n, tm.color(n))
+              except Exception as e: print("color", n, "ERR", str(e)[:60])
+          print("font:", tm.font() if callable(getattr(tm,"font",None)) else None)
+          print("radius:", tm.radius("md") if callable(getattr(tm,"radius",None)) else None)
+          print("QSS_HEAD_START"); print(q[:2500]); print("QSS_HEAD_END")
           PY
