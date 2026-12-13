@@ -319,9 +319,12 @@ class MainWindow(QMainWindow):
     def _transition_bar(self) -> QWidget:
         bar = QFrame()
         bar.setObjectName("bar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(14, 8, 14, 8)
+        v = QVBoxLayout(bar)
+        v.setContentsMargins(14, 8, 14, 8)
+        v.setSpacing(8)
+        h = QHBoxLayout()
         h.setSpacing(10)
+        v.addLayout(h)
         h.addWidget(self._label("Transición", "panelTitle"))
         cut = QPushButton("Corte")
         cut.setObjectName("transition")
@@ -358,7 +361,11 @@ class MainWindow(QMainWindow):
         self.duration.setToolTip("Duración de la transición")
         h.addWidget(self.duration)
         h.addStretch(1)
+        h = QHBoxLayout()  # segunda fila: los 8 overlays
+        h.setSpacing(6)
+        v.addLayout(h)
         h.addWidget(self._label("Overlays", "panelTitle"))
+        h.addSpacing(4)
         self.overlay_btns = []
         for n in range(N_OVERLAYS):
             b = QPushButton(str(n + 1))
@@ -374,11 +381,13 @@ class MainWindow(QMainWindow):
         self.overlay_info = self._label("Ninguno activo", "sub")
         self.overlay_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.overlay_info.setMinimumWidth(70)
+        h.addSpacing(6)
         h.addWidget(self.overlay_info)
+        h.addStretch(1)
         return bar
 
     def _build_ui_new(self) -> None:
-        self.setMinimumSize(1180, 680)  # con la barra lateral y el panel derecho, el centro necesita este ancho
+        self.setMinimumSize(1240, 700)  # con la barra lateral y el panel derecho, el centro necesita este ancho
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -642,6 +651,8 @@ class MainWindow(QMainWindow):
         fl.addWidget(title)
         fl.addWidget(video, 1)
         box = AspectBox(frame, player)
+        if fluent_ui.on():
+            box.setMinimumSize(280, 180)
         self.aspect_boxes.append(box)
         col = QVBoxLayout()
         col.addWidget(box, 1)

@@ -201,7 +201,7 @@ QSlider::groove:vertical {{ width: 6px; background: {c['meter_bg']}; border-radi
 QSlider::handle:vertical {{ background: {c['text']}; height: 18px; margin: 0 -6px; border-radius: 5px; border: 2px solid {c['border']}; }}
 QSlider::sub-page:vertical {{ background: {c['meter_bg']}; }}
 QSlider::add-page:vertical {{ background: {c['accent']}; border-radius: 3px; }}
-QAbstractScrollArea, QScrollArea {{ background: transparent; border: none; }}
+QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QWidget#qt_scrollarea_viewport {{ background: transparent; }}
 QFrame#strip QToolButton {{ padding: 3px 2px; min-height: 14px; font-size: 10px; border-radius: 8px; }}
