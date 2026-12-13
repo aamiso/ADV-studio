@@ -23,7 +23,11 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python demo/fluent_demo.py captura.png
       - name: Armar la demo
-        run: pyinstaller --noconfirm --windowed --name ADV-Fluent-Demo --collect-all fluent_blue demo/fluent_demo.py
+        run: pyinstaller --noconfirm --windowed --name ADV-Fluent-Demo --collect-all fluent_blue --hidden-import PySide6.QtSvg demo/fluent_demo.py
+      - name: Abrir el .exe armado y sacar captura (prueba real del programa empaquetado)
+        run: |
+          ./dist/ADV-Fluent-Demo/ADV-Fluent-Demo.exe "$PWD/captura_exe.png"
+          ls -la captura_exe.png
       - uses: actions/upload-artifact@v4
         with:
           name: ADV-Fluent-Demo
@@ -31,4 +35,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: captura
-          path: captura.png
+          path: |
+            captura.png
+            captura_exe.png
