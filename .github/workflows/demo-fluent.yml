@@ -1,0 +1,34 @@
+name: Demo visual Fluent Blue
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [prueba/fluent-blue-instalacion]
+    paths: [demo/**, .github/workflows/demo-fluent.yml]
+
+jobs:
+  demo:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "PySide6-Essentials==6.9.3" "fluent-blue==0.2.0" pyinstaller
+      - name: Captura de la ventana (revisión)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python demo/fluent_demo.py captura.png
+      - name: Armar la demo
+        run: pyinstaller --noconfirm --windowed --name ADV-Fluent-Demo --collect-all fluent_blue demo/fluent_demo.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ADV-Fluent-Demo
+          path: dist/ADV-Fluent-Demo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captura
+          path: captura.png

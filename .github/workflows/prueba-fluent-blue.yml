@@ -3,8 +3,6 @@ name: Prueba aislada Fluent Blue
 # Solo prueba la dependencia. No cambia requirements.txt ni build-exe.yml. Se lanza a mano o al subir esta rama.
 on:
   workflow_dispatch:
-  push:
-    branches: [prueba/fluent-blue-instalacion]
 
 jobs:
   prueba:
