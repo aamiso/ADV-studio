@@ -5,9 +5,10 @@ import fluent_ui
 SAMPLE = """
 /* c */ QWidget { color: #fff; }
 Button { border: 1px solid #424242; padding: 4px; }
-Button[variant="primary"], Button[variant="danger"] { border: 1px solid #1668DC; }
+Switch { border: 1px solid #424242; }
+Sidebar[tone="x"], SidebarItem:hover { border: 1px solid #1668DC; }
 Input, SpinBox { border: 1px solid #424242; }
-Divider { border-bottom: 1px solid #303030; }
+SidebarItem { border-bottom: 1px solid #303030; }
 QCheckBox::indicator { width: 16px; }
 """
 
@@ -17,11 +18,12 @@ class FluentQss(unittest.TestCase):
         out = fluent_ui.qss(SAMPLE)
         self.assertNotIn("QWidget", out)
         self.assertNotIn("QCheckBox", out)
-        self.assertIn("Button {", out)
-        self.assertEqual(out.count("border: 2px"), 3)       # Button, primary/danger, Input/SpinBox
+        self.assertNotIn("Button", out)
+        self.assertIn("Switch {", out)
+        self.assertEqual(out.count("border: 2px"), 2)       # Switch, Sidebar/SidebarItem
         self.assertIn("border-bottom: 1px", out)             # separadores intactos
-        self.assertIn("font-weight: 600", out)               # botones Semibold
-        self.assertIn("font-weight: 500", out)               # campos Medium
+        self.assertIn("font-weight: 600", out)               # navegación Semibold
+        self.assertIn("font-weight: 500", out)               # Switch Medium
 
     def test_sin_fluent_usa_widgets_normales(self):
         self.assertFalse(fluent_ui.on())

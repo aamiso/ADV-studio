@@ -8,6 +8,7 @@ from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QPainter
 
+import fluent_ui
 from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
@@ -100,7 +101,7 @@ class LevelBar(QWidget):
         self.bg = QColor("#e6e6ea")
         self.vertical = vertical
         if vertical:
-            self.setFixedWidth(10)
+            self.setFixedWidth(12 if fluent_ui.on() else 10)
         else:
             self.setFixedHeight(10)
 
@@ -114,6 +115,16 @@ class LevelBar(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect())
         p.setPen(Qt.NoPen)
+        if self.vertical and fluent_ui.on():  # medidor por segmentos, como en una consola de audio
+            n = 24
+            h = r.height() / n
+            for i in range(n):
+                db = -60.0 + (i + 1) * 60.0 / n
+                lit = self.db >= db - 60.0 / n * 0.5
+                col = (QColor("#35d07f") if db <= -12 else QColor("#ffc233") if db <= -3 else QColor("#ff4d5e")) if lit else self.bg
+                p.setBrush(col)
+                p.drawRoundedRect(QRectF(r.x(), r.bottom() - (i + 1) * h + 1, r.width(), h - 1), 1.5, 1.5)
+            return
         p.setBrush(self.bg)
         p.drawRoundedRect(r, 2, 2)
         frac = min(max((self.db + 60.0) / 60.0, 0.0), 1.0)
@@ -300,7 +311,7 @@ class _StripBase(QFrame):
 
     def __init__(self, title: str, volume: float, muted: bool, colors: dict, parent=None) -> None:
         super().__init__(parent)
-        self.setObjectName("tile")
+        self.setObjectName("strip" if fluent_ui.on() else "tile")
         self.setProperty("state", "")
         self.setFixedWidth(68)
         self.lay = QVBoxLayout(self)

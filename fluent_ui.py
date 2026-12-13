@@ -35,13 +35,13 @@ def enable() -> bool:
         return False
 
 
-def qss(app_qss: str) -> str:
-    """Reglas de Fluent Blue (ya puestas por set_theme en la aplicación) solo para sus clases, con contorno de 2 px
-    y letra Medium/Semibold."""
+def qss(app_qss: str, only=("Switch", "Sidebar", "SidebarItem")) -> str:
+    """Reglas de Fluent Blue (ya puestas por set_theme en la aplicación) solo para las clases de `only`, con contorno
+    de 2 px y letra Medium/Semibold. Los botones los pinta el estilo de ADV, para que todo tenga los mismos colores."""
     out = []
     for sel, body in _RULE.findall(re.sub(r"/\*.*?\*/", "", app_qss, flags=re.S)):
         parts = [s.strip() for s in sel.split(",")]
-        if not all(re.match(r"[A-Z][a-z]", p) for p in parts):  # descarta QWidget, QMainWindow, QCheckBox...
+        if not all(re.match(r"(%s)\b" % "|".join(only), p) for p in parts):  # descarta QWidget, Button, Card...
             continue
         body = _SEMI.sub("border: 2px", body)
         if re.search(r"\b(Button|SidebarItem)\b|QTabBar::tab", sel):
@@ -52,10 +52,17 @@ def qss(app_qss: str) -> str:
     return "\n".join(out)
 
 
-def button(text: str = "", variant: str = "secondary", size: str = "medium"):
+def button(text: str = "", variant: str = "secondary", size: str = "medium", icon: str | None = None):
+    """Botón de Fluent Blue (con icono opcional por nombre) o QPushButton normal si no está activo."""
     from PySide6.QtWidgets import QPushButton
 
-    return _fb.Button(text, variant=variant, size=size) if _fb else QPushButton(text)
+    if not _fb:
+        return QPushButton(text)
+    try:
+        return _fb.Button(text, variant=variant, size=size, **({"icon": icon} if icon else {}))
+    except Exception:  # noqa: BLE001  icono o variante que no existen: botón normal
+        log.warning("Botón de Fluent Blue no creado (variant=%s, icon=%s)", variant, icon)
+        return QPushButton(text)
 
 
 def switch(text: str = "", checked: bool = False):
