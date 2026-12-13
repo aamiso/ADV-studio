@@ -146,9 +146,9 @@ class VoiceController:
             s.speech._thread.join(2)
         if key.startswith("in:"):
             inp = next((i for i in self.host.engine.inputs if i.name == key[3:]), None)
-            engine = speech.SpeechEngine(self.model_dir(), sensitivity=sens, source=inp.source)
+            engine = speech.SpeechEngine(self.model_dir(), sensitivity=sens, source=inp.source, gate=True)
         else:
-            engine = speech.SpeechEngine(self.model_dir(), int(key[4:]), sens)
+            engine = speech.SpeechEngine(self.model_dir(), int(key[4:]), sens, gate=True)
         s.start(engine)
         self.timer.start()
         return True
@@ -270,12 +270,6 @@ class VoiceTab(QScrollArea):
         self.refs = QVBoxLayout()
         self.refs.setSpacing(6)
         lay.addLayout(self.refs)
-
-        # 4. textos ya reconocidos
-        lay.addLayout(self._section("YA RECONOCIDO", "Limpiar todo", self.clear))
-        self.phrases = QVBoxLayout()
-        self.phrases.setSpacing(6)
-        lay.addLayout(self.phrases)
 
         # Configuración (Biblia y opciones): ventana aparte, para no llenar el panel
         self.dlg = QDialog(panel)
@@ -481,23 +475,9 @@ class VoiceTab(QScrollArea):
         cl.addWidget(_wrapped(preview if len(preview) < 120 else preview[:117] + "…"))
         s = self.c.session
         cl.addLayout(_row(_btn("Pasar a Program", lambda c=cand: self._do(lambda: s.show(c))),
-                          _btn("A Preview", lambda c=cand: self._do(lambda: s.ref_to_preview(c)))))
+                          _btn("Ocultar", lambda: self._do(s.hide_ref))))
         cl.addLayout(_row(_btn("Corregir…", lambda c=cand: self.panel.show_in_bible(c.ref, focus=True)),
                           _btn("Descartar", lambda c=cand: self.discard(c))))
-        return card
-
-    def _phrase_card(self, ph) -> QFrame:
-        card, cl = _card()
-        cl.addWidget(QLabel(ph.clock))
-        cl.itemAt(0).widget().setObjectName("sub")
-        cl.addWidget(_wrapped(ph.text))
-        for r in ph.refs:
-            badge = QLabel(f"Referencia: {r.ref}  ({r.percent}%)")
-            badge.setObjectName("badge")
-            cl.addWidget(badge)
-        s = self.c.session
-        cl.addLayout(_row(_btn("Pasar a Program", lambda u=ph.uid: self._do(lambda: s.send_phrase(u))),
-                          _btn("A Preview", lambda u=ph.uid: self._do(lambda: s.phrase_to_preview(u)))))
         return card
 
     def discard(self, cand) -> None:
@@ -509,15 +489,16 @@ class VoiceTab(QScrollArea):
     # -- estado -------------------------------------------------------------------------
     def refresh(self, changed: set) -> None:
         s = self.c.session
-        ready = speech.model_ready(self.c.model_dir())
-        dl = self.c.dl_thread is not None and self.c.dl_thread.is_alive()
-        self.dl_bar.setVisible(dl)
-        self.dl_bar.setValue(int(self.c.dl_progress * 100))
-        self.model.setText(("No se pudo descargar: " + self.c.dl_error) if self.c.dl_error
-                           else ("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
-        self.mic.setText("Micrófono: " + self.c.source_name())
-        self.go.setText("Detener escucha" if s.listening else "Iniciar escucha")
-        self.status.setText(s.error or s.status)
+        if not changed or "status" in changed or self.c.dl_thread is not None:  # lo pesado (disco, textos) solo si hace falta
+            ready = speech.model_ready(self.c.model_dir())
+            dl = self.c.dl_thread is not None and self.c.dl_thread.is_alive()
+            self.dl_bar.setVisible(dl)
+            self.dl_bar.setValue(int(self.c.dl_progress * 100))
+            self.model.setText(("No se pudo descargar: " + self.c.dl_error) if self.c.dl_error
+                               else ("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
+            self.mic.setText("Micrófono: " + self.c.source_name())
+            self.go.setText("Detener escucha" if s.listening else "Iniciar escucha")
+            self.status.setText(s.error or s.status)
         if "level" in changed:
             self.level.setValue(int(min(1.0, s.level * 3) * 100))
         if "transcript" in changed:
@@ -530,9 +511,4 @@ class VoiceTab(QScrollArea):
                 self.refs.addWidget(self._ref_card(c))
             if not s.suggestions.items:
                 self.refs.addWidget(_note("Sin referencias"))
-        if "phrases" in changed:
-            self._clear(self.phrases)
-            for ph in s.phrases[:20]:
-                self.phrases.addWidget(self._phrase_card(ph))
-            if not s.phrases:
-                self.phrases.addWidget(_note("Sin textos"))
+

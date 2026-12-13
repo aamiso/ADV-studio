@@ -91,6 +91,10 @@ class VoiceSession:
             self.pinned = False
             self.engine.hide_text("subs")
 
+    def hide_ref(self) -> None:
+        """Quitar de Program el pasaje de la Biblia que se mostró desde una referencia detectada."""
+        self.engine.hide_text("bible")
+
     def phrase_to_preview(self, uid: int) -> bool:
         ph = next((p for p in self.phrases if p.uid == uid), None)
         if ph is None:
