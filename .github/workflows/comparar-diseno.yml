@@ -2,6 +2,9 @@ name: Comparar diseño anterior y nuevo
 
 on:
   workflow_dispatch:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: [.github/workflows/comparar-diseno.yml, tools/captura_ui.py]
 
 jobs:
   comparar:
