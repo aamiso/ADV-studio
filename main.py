@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import config  # noqa: E402
+import fluent_ui  # noqa: E402
 import sysmon  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
@@ -292,11 +293,22 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         m.addAction("Atajos de teclado…", self.edit_shortcuts)
         m.addSeparator()
+        fl = m.addAction("Diseño Fluent Blue (reiniciar para aplicar)")
+        fl.setCheckable(True)
+        fl.setChecked(bool(self.cfg.get("fluent_ui", True)))
+        fl.toggled.connect(self._set_fluent)
+        m.addSeparator()
         m.addAction("Guardar preset…", self.preset_save)
         self._load_menu = m.addMenu("Cargar preset")
         self._del_menu = m.addMenu("Eliminar preset")
         m.aboutToShow.connect(self._fill_presets)
         return m
+
+    @safe
+    def _set_fluent(self, on: bool, *_) -> None:
+        self.cfg["fluent_ui"] = bool(on)
+        self.save()
+        QMessageBox.information(self, "Diseño", "Cierra y abre el programa para ver el cambio.")
 
     def _presets_dir(self) -> Path:
         return config.config_dir() / "presets"
@@ -362,7 +374,7 @@ class MainWindow(QMainWindow):
         return lab
 
     def _button(self, text: str, slot, object_name: str | None = None) -> QPushButton:
-        b = QPushButton(text)
+        b = fluent_ui.button(text)
         b.setFocusPolicy(Qt.NoFocus)
         if object_name:
             b.setObjectName(object_name)
@@ -1154,11 +1166,21 @@ def main() -> int:
     log.info("Arrancando. Python %s", sys.version)
     app = QApplication(sys.argv)
     app.setApplicationName("ADV Transmiter Studio")
-    dark = theme.is_dark(app)
-    app.setStyleSheet(theme.build_qss(dark))
     cfg, inputs = config.load()
-    win = MainWindow(cfg, inputs, theme.colors(dark))
+    # Diseño Fluent Blue (oscuro). Se apaga con --clasico o desde Herramientas; si falla al cargar, queda el clásico.
+    fluent = bool(cfg.get("fluent_ui", True)) and "--clasico" not in sys.argv and fluent_ui.enable()
+    dark = True if fluent else theme.is_dark(app)
+    qss = theme.build_qss(dark, fluent)
+    if fluent:
+        qss += "\n" + fluent_ui.qss(app.styleSheet())  # las reglas que acaba de poner Fluent Blue
+    app.setStyleSheet(qss)
+    win = MainWindow(cfg, inputs, theme.colors(dark, fluent))
     win.show()
+    app.processEvents()
+    if app.styleSheet() != qss:  # Fluent Blue puede volver a poner el suyo al crear sus widgets
+        log.warning("Fluent Blue cambió el estilo de la aplicación; se vuelve a poner el de ADV Studio")
+        app.setStyleSheet(qss)
+    log.info("Diseño: %s", "Fluent Blue" if fluent else "clásico")
     return app.exec()
 
 

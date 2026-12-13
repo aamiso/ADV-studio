@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QMessageBox, QCheckBox, QColorDialog, QComboBox, 
                                QPlainTextEdit, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget, QVBoxLayout,
                                QWidget)
 
+import fluent_ui
 from config import STREAM_PRESETS
 from engine import INPUT_TYPES
 
@@ -783,7 +784,7 @@ class SettingsDialog(QDialog):
         self.voice_sens.setRange(0, 100)
         self.voice_sens.setValue(int(cfg.get("voice_sens", 50)))
         f4.addRow("Sensibilidad", self.voice_sens)
-        self.voice_confirm = QCheckBox("Pedir confirmación antes de mostrar en Program")
+        self.voice_confirm = fluent_ui.switch("Pedir confirmación antes de mostrar en Program")
         self.voice_confirm.setChecked(bool(cfg.get("voice_confirm", True)))
         f4.addRow("Biblia por voz", self.voice_confirm)
         go = QPushButton("Iniciar detección de voz")

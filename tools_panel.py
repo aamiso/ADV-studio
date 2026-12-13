@@ -10,6 +10,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
+import fluent_ui
 from core.bible import chapter_jump, load_bible, lookup, neighbor
 from voice_panel import VoiceController, VoiceTab
 
@@ -25,7 +26,7 @@ def _row(*widgets) -> QHBoxLayout:
 
 
 def _btn(text: str, slot) -> QPushButton:
-    b = QPushButton(text)
+    b = fluent_ui.button(text, size="small")
     b.setFocusPolicy(Qt.NoFocus)
     b.clicked.connect(lambda *_: slot())
     return b
@@ -233,7 +234,7 @@ class ToolsPanel(QTabWidget):
                 self.e.playlist.items.append(p)
                 self.pl.addItem(Path(p).name)
         self.pl.itemDoubleClicked.connect(lambda *_: self.guard(self.pl_play))
-        self.loop = QCheckBox("Repetir la lista")
+        self.loop = fluent_ui.switch("Repetir la lista")
         self.loop.toggled.connect(lambda on: setattr(self.e.playlist, "loop", on))
         self._last = -2
         lay.addWidget(self.pl, 1)
