@@ -1416,8 +1416,8 @@ class MainWindow(QMainWindow):
 
 
 def apply_style(app, cfg: dict):
-    """Pone el estilo de toda la aplicación. Diseño nuevo (Fluent Blue, oscuro) salvo que se pida el clásico con
-    --clasico o desde Herramientas; si Fluent Blue no carga, queda el clásico. Devuelve (colores, hoja de estilo)."""
+    """Pone el estilo de la aplicación. El diseño clásico se usa por defecto; Fluent Blue queda como opción
+    explícita. Devuelve (colores, hoja de estilo)."""
     fluent = bool(cfg.get("fluent_ui", False)) and "--clasico" not in sys.argv and fluent_ui.enable()
     dark = True if fluent else theme.is_dark(app)
     qss = theme.build_qss(dark, fluent)
