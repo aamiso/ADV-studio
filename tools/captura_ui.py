@@ -66,3 +66,4 @@ os._exit(0)
 # relanzar
 # relanzar 2
 # relanzar capturas
+# relanzar

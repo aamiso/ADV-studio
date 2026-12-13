@@ -392,6 +392,10 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._top_bar())
+        line = QFrame()  # única línea larga: separa la barra superior del resto
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: rgba(255,255,255,40); border: none;")
+        root.addWidget(line)
         body = QWidget()
         bl = QHBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
