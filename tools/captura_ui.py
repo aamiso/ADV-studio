@@ -37,11 +37,9 @@ def pump(sec: float) -> None:
         time.sleep(0.02)
 
 
-pump(1.0)
-if "--motor" in sys.argv:  # arranca libobs y agrega entradas de ejemplo para ver mosaicos y mezclador
+pump(3.0)  # la ventana arranca el motor sola a los 150 ms
+if "--motor" in sys.argv:  # agrega entradas de ejemplo para ver mosaicos y mezclador
     try:
-        win._start_engine()
-        pump(2.0)
         for t, n in (("image", "Logo"), ("mic", "Micrófono"), ("desktop_audio", "Audio PC")):
             try:
                 inp = win.engine.add_input(t, n)

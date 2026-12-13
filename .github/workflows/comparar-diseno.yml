@@ -27,10 +27,12 @@ jobs:
 
       - name: Captura del diseño anterior (main)
         run: |
-          timeout 150 python nuevo/tools/captura_ui.py anterior anterior.png --motor || python nuevo/tools/captura_ui.py anterior anterior.png
+          timeout 150 python nuevo/tools/captura_ui.py anterior anterior.png --motor || true
+          test -f anterior.png
       - name: Captura del diseño nuevo
         run: |
-          timeout 150 python nuevo/tools/captura_ui.py nuevo nuevo.png --motor || python nuevo/tools/captura_ui.py nuevo nuevo.png
+          timeout 150 python nuevo/tools/captura_ui.py nuevo nuevo.png --motor || true
+          test -f nuevo.png
 
       - name: Juntar las dos capturas
         run: |
