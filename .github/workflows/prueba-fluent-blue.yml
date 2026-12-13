@@ -46,7 +46,7 @@ jobs:
           pip freeze | sort > despues.txt
           echo "=== Diferencias (< antes, > después) ==="
           diff antes.txt despues.txt || true
-          pip show -f fluent-blue | head -20
+          pip show fluent-blue
           pip list 2>/dev/null | grep -i -E "pyside6|shiboken" || true
 
       - name: 4. Versiones de PySide6 y Qt, e importación
