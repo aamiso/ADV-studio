@@ -6,6 +6,9 @@ on:
     branches: [rediseno/adv-studio]
     paths: [.github/workflows/comparar-diseno.yml, tools/captura_ui.py]
 
+permissions:
+  contents: write
+
 jobs:
   comparar:
     runs-on: windows-latest
@@ -58,3 +61,10 @@ jobs:
             comparacion.png
             anterior.png
             nuevo.png
+      - name: Guardar las capturas en la rama capturas-ui
+        run: |
+          mkdir ../c && cp comparacion.png anterior.png nuevo.png ../c/
+          cd ../c && git init -q && git checkout -q -b capturas-ui
+          git config user.email "actions@github.com" && git config user.name "actions"
+          git add . && git commit -qm "capturas"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-ui
