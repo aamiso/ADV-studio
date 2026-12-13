@@ -4,7 +4,7 @@ import os
 import sys
 import time
 
-repo, out = os.path.abspath(sys.argv[1]), sys.argv[2]
+repo, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])  # antes del chdir
 sys.argv = [sys.argv[0]] + sys.argv[3:]
 os.chdir(repo)
 sys.path.insert(0, repo)
@@ -53,5 +53,5 @@ if "--motor" in sys.argv:  # arranca libobs y agrega entradas de ejemplo para ve
     except Exception as exc:  # noqa: BLE001
         print("motor no disponible en esta máquina:", exc)
 win.grab().save(out)
-print("captura guardada:", out, "| motor:", getattr(win, "_engine_ok", None), "| diseño nuevo:", hasattr(m, "apply_style"))
+print("captura guardada:", out, "| motor:", getattr(win, "_engine_ok", None), "| diseño nuevo:", hasattr(m, "apply_style"), flush=True)
 os._exit(0)
