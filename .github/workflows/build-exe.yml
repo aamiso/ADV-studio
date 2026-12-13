@@ -34,6 +34,11 @@ jobs:
         continue-on-error: true
         run: python -c "import vosk, sounddevice; print('vosk y sounddevice cargan'); print(sounddevice.query_devices())"
 
+      - name: Humo de la interfaz con Fluent Blue
+        run: python tests/smoke_fluent.py humo.png
+        env:
+          QT_QPA_PLATFORM: offscreen
+
       - name: Armar el programa
         run: >
           pyinstaller --noconfirm --windowed
@@ -42,6 +47,8 @@ jobs:
           --collect-all vosk
           --collect-all sounddevice
           --collect-all _sounddevice_data
+          --collect-all fluent_blue
+          --hidden-import PySide6.QtSvg
           main.py
 
       - name: Mostrar lo que quedó dentro del programa

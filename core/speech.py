@@ -15,12 +15,21 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+try:  # con numpy la conversión de audio cuesta casi nada; sin él se usa el código lento de siempre
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
+
 log = logging.getLogger("adv.speech")
 
 MODEL_NAME = "vosk-model-small-es-0.42"  # español, unos 39 MB comprimido, ~300 MB de RAM
 MODEL_URL = f"https://alphacephei.com/vosk/models/{MODEL_NAME}.zip"
 RATE = 16000
 BLOCK = 4000  # 0,25 s de audio por bloque
+MIN_FEED = 1920  # bytes (60 ms): se junta el audio en bloques así para no llamar a Vosk cien veces por segundo
+QUIET = 0.012  # pico (0..1) por debajo del cual se considera silencio
+HANG = 0.8  # segundos de silencio antes de dejar de alimentar a Vosk
+PREROLL = 6  # bloques que se guardan en silencio para no cortar la primera sílaba
 
 
 def model_ready(path: Path) -> bool:
@@ -76,6 +85,11 @@ def gain_for(sensitivity: int) -> float:
 
 def apply_gain(data: bytes, gain: float) -> tuple[bytes, int]:
     """Aplica ganancia a audio int16 y devuelve (audio, pico 0..32767)."""
+    if np is not None:
+        a = np.frombuffer(data, dtype="<i2")
+        if gain != 1.0:
+            a = np.clip(a * gain, -32768, 32767).astype("<i2")
+        return a.tobytes(), int(np.abs(a.astype(np.int32)).max()) if a.size else 0
     a = array.array("h")
     a.frombytes(data)
     if gain != 1.0:
@@ -91,6 +105,14 @@ class Resampler:
         self._pos, self._prev = 0.0, 0.0
 
     def process(self, x) -> bytes:
+        if np is not None:
+            buf = np.concatenate((np.array([self._prev], dtype=np.float32), np.asarray(x, dtype=np.float32)))
+            n = len(buf)
+            k = max(0, int(np.ceil((n - 1 - self._pos) / self.step)))
+            pos = self._pos + self.step * np.arange(k)
+            out = np.interp(pos, np.arange(n), buf)
+            self._pos, self._prev = self._pos + self.step * k - (n - 1), float(buf[-1])
+            return np.clip(out * 32767.0, -32768, 32767).astype("<i2").tobytes()
         buf = [self._prev, *x]
         n, pos, step, out = len(buf), self._pos, self.step, array.array("h")
         while pos < n - 1:
@@ -105,6 +127,12 @@ class Resampler:
 
 def mix_to_mono(planes: list[bytes]):
     """Promedia los canales (listas de bytes float32) en uno solo."""
+    if np is not None:
+        chans = [np.frombuffer(p[: len(p) // 4 * 4], dtype=np.float32) for p in planes]
+        if len(chans) == 1:
+            return chans[0]
+        n = min(len(c) for c in chans)
+        return np.mean([c[:n] for c in chans], axis=0, dtype=np.float32)
     chans = []
     for p in planes:
         a = array.array("f")
@@ -166,10 +194,11 @@ class SpeechEngine:
     """
 
     def __init__(self, model_dir: Path, device: int | None = None, sensitivity: int = 50, *,
-                 source=None, recognizer_factory=None, stream_factory=None) -> None:
+                 source=None, recognizer_factory=None, stream_factory=None, gate: bool = False) -> None:
         """`source`: input de audio de libobs a escuchar (recomendado, no duplica el micrófono).
         Sin `source` se abre `device` directamente con sounddevice."""
         self.model_dir, self.device, self.sensitivity, self.source = Path(model_dir), device, sensitivity, source
+        self.gate = gate  # en silencio no se le pasa audio a Vosk (ahorra mucho CPU)
         self._resampler: Resampler | None = None
         self._rec_factory, self._stream_factory = recognizer_factory, stream_factory
         self._events: queue.Queue = queue.Queue()
@@ -250,26 +279,59 @@ class SpeechEngine:
 
     def _loop(self, rec) -> None:
         last_partial = ""
+        pending = bytearray()
+        preroll: list[bytes] = []
+        active, quiet = not self.gate, 0.0
         while not self._stop.is_set():
             try:
                 raw = self._audio.get(timeout=0.2)
             except queue.Empty:
+                raw = None
+            if raw is not None:
+                if isinstance(raw, list):  # planos float32 de libobs -> 16 kHz, 16 bits, mono
+                    raw = self._resampler.process(mix_to_mono(raw))
+                pending += raw
+                if len(pending) < MIN_FEED:
+                    continue
+            elif not pending:
                 continue
-            if isinstance(raw, list):  # planos float32 de libobs -> 16 kHz, 16 bits, mono
-                raw = self._resampler.process(mix_to_mono(raw))
-            data, peak = apply_gain(raw, gain_for(self.sensitivity))
+            data, peak = apply_gain(bytes(pending), gain_for(self.sensitivity))
+            pending.clear()
             self._emit("level", peak / 32767)
+            if self.gate:
+                secs = len(data) / 2 / RATE
+                if peak / 32767 >= QUIET:
+                    quiet = 0.0
+                    if not active:  # vuelve el sonido: se le da primero lo último que se guardó
+                        active = True
+                        for old in preroll:
+                            rec.AcceptWaveform(old)
+                        preroll.clear()
+                elif active:
+                    quiet += secs
+                    if quiet >= HANG:  # silencio largo: se cierra la frase y se deja descansar a Vosk
+                        active = False
+                        self._final(rec, json.loads(rec.FinalResult()))
+                        if last_partial:
+                            last_partial = ""
+                            self._emit("partial", "")
+                if not active:
+                    preroll.append(data)
+                    del preroll[:-PREROLL]
+                    continue
             if rec.AcceptWaveform(data):
-                r = json.loads(rec.Result())
-                words = [{"word": w["word"], "start": w["start"], "end": w["end"], "conf": w.get("conf", 1.0)}
-                         for w in r.get("result", [])]
-                if r.get("text"):
-                    conf = sum(w["conf"] for w in words) / len(words) if words else 1.0
-                    self._emit("final", r["text"], words[0]["start"] if words else 0.0,
-                               words[-1]["end"] if words else 0.0, words, conf)
+                self._final(rec, json.loads(rec.Result()))
                 last_partial = ""
             else:
                 p = json.loads(rec.PartialResult()).get("partial", "")
                 if p != last_partial:
                     last_partial = p
                     self._emit("partial", p)
+
+    def _final(self, rec, r: dict) -> None:
+        words = [{"word": w["word"], "start": w["start"], "end": w["end"], "conf": w.get("conf", 1.0)}
+                 for w in r.get("result", [])]
+        if r.get("text"):
+            conf = sum(w["conf"] for w in words) / len(words) if words else 1.0
+            self._emit("final", r["text"], words[0]["start"] if words else 0.0,
+                       words[-1]["end"] if words else 0.0, words, conf)

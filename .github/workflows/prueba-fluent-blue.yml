@@ -1,0 +1,133 @@
+name: Prueba aislada Fluent Blue
+
+# Solo prueba la dependencia. No cambia requirements.txt ni build-exe.yml. Se lanza a mano o al subir esta rama.
+on:
+  workflow_dispatch:
+
+jobs:
+  prueba:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 1. Dependencias actuales (ANTES)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pip freeze | sort > antes.txt
+          grep -i -E "^(pyside6|shiboken6|pylibobs|vosk|sounddevice)" antes.txt
+
+      - name: 2. Simulacro de instalación (no instala nada)
+        run: |
+          pip install --dry-run --report plan.json "fluent-blue==0.2.0" -r requirements.txt
+          python - <<'PY'
+          import json
+          r = json.load(open("plan.json"))
+          items = [(i["metadata"]["name"], i["metadata"]["version"]) for i in r["install"]]
+          print("Pip instalaría:", items)
+          names = {n.lower().replace("_", "-") for n, _ in items}
+          bad = names & {"pyside6", "pyside6-addons", "pyside6-essentials", "shiboken6", "pyqt6", "pyqt6-qt6"}
+          if bad:
+              print("CONFLICTO:", sorted(bad)); raise SystemExit(1)
+          print("Sin conflictos con PySide6, Qt ni shiboken6")
+          PY
+
+      - name: 3. Instalar solo fluent-blue==0.2.0
+        run: |
+          pip install "fluent-blue==0.2.0"
+          pip freeze | sort > despues.txt
+          echo "=== Diferencias (< antes, > después) ==="
+          diff antes.txt despues.txt || true
+          pip show fluent-blue
+          pip list 2>/dev/null | grep -i -E "pyside6|shiboken" || true
+
+      - name: 4. Versiones de PySide6 y Qt, e importación
+        run: |
+          python - <<'PY'
+          import PySide6, shiboken6, fluent_blue
+          from PySide6 import QtCore
+          print("PySide6", PySide6.__version__, "| Qt", QtCore.qVersion(), "| shiboken6", shiboken6.__version__)
+          print("fluent_blue", getattr(fluent_blue, "__version__", "?"), fluent_blue.__file__)
+          from fluent_blue import Button, Card, ThemeManager
+          print("Importa Button, Card y ThemeManager")
+          PY
+          a=$(grep -i -E "^(pyside6|shiboken6)" antes.txt); b=$(grep -i -E "^(pyside6|shiboken6)" despues.txt)
+          [ "$a" = "$b" ] && echo "PySide6, Qt y shiboken6 iguales" || { echo "CAMBIARON:"; echo "$a"; echo "$b"; exit 1; }
+
+      - name: 4b. Componentes sin PySide6 Addons (informativo)
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python - <<'PY'
+          import inspect, sys, traceback
+          import fluent_blue
+          from fluent_blue.compatibility.qt import QApplication
+          from fluent_blue import ThemeManager
+          app = QApplication([])
+          ThemeManager.set_theme("dark")
+          ok, fail, skip = [], [], []
+          for name in sorted(n for n in dir(fluent_blue) if not n.startswith("_")):
+              obj = getattr(fluent_blue, name)
+              if not inspect.isclass(obj):
+                  continue
+              try:
+                  w = obj()
+                  if hasattr(w, "show"): w.show()
+                  app.processEvents()
+                  ok.append(name)
+              except TypeError as e:
+                  skip.append((name, "pide argumentos: " + str(e)[:70]))
+              except Exception as e:
+                  fail.append((name, type(e).__name__ + ": " + str(e)[:90]))
+          print("FUNCIONAN sin argumentos (%d):" % len(ok), ", ".join(ok))
+          print("PIDEN ARGUMENTOS (%d):" % len(skip))
+          for n, m in skip: print("  ", n, "-", m)
+          print("FALLAN (%d):" % len(fail))
+          for n, m in fail: print("  ", n, "-", m)
+          mods = sorted(m for m in sys.modules if m.startswith("PySide6.Qt"))
+          print("Módulos Qt cargados:", mods)
+          PY
+
+      - name: 4c. Iconos SVG cargan (informativo)
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python - <<'PY'
+          import pathlib, fluent_blue
+          from PySide6.QtGui import QGuiApplication
+          from PySide6.QtSvg import QSvgRenderer
+          app = QGuiApplication([])
+          root = pathlib.Path(fluent_blue.__file__).parent
+          svgs = list(root.rglob("*.svg"))
+          bad = [p.name for p in svgs if not QSvgRenderer(str(p)).isValid()]
+          print("SVG encontrados:", len(svgs), "| inválidos:", len(bad), bad[:10])
+          print("Otros recursos:", sorted({p.suffix for p in root.rglob("*") if p.is_file()}))
+          PY
+
+      - name: 5. Pruebas existentes
+        run: python -m unittest discover -s tests
+
+      - name: 6. Armar el programa con Fluent Blue
+        run: >
+          pyinstaller --noconfirm --windowed
+          --name ADV-Transmiter-Studio
+          --collect-all pylibobs --collect-all vosk
+          --collect-all sounddevice --collect-all _sounddevice_data
+          --collect-all fluent_blue
+          main.py
+
+      - name: 7. Recursos de Fluent Blue dentro del programa
+        run: |
+          d=dist/ADV-Transmiter-Studio
+          find "$d" -ipath "*fluent_blue*" -type f | wc -l
+          echo "SVG:"; find "$d" -ipath "*fluent_blue*" -name "*.svg" | wc -l
+          echo "Tamaño total (MB):"; du -sm "$d" | cut -f1
+          [ "$(find "$d" -ipath '*fluent_blue*' -name '*.svg' | wc -l)" -gt 0 ] || { echo "No hay iconos SVG"; exit 1; }

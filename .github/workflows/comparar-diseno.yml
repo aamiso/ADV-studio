@@ -1,0 +1,70 @@
+name: Comparar diseño anterior y nuevo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: [.github/workflows/comparar-diseno.yml, tools/captura_ui.py]
+
+permissions:
+  contents: write
+
+jobs:
+  comparar:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nuevo
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: anterior
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r nuevo/requirements.txt
+
+      - name: Captura del diseño anterior (main)
+        run: |
+          timeout 150 python nuevo/tools/captura_ui.py anterior anterior.png --motor || true
+          test -f anterior.png
+      - name: Captura del diseño nuevo
+        run: |
+          timeout 150 python nuevo/tools/captura_ui.py nuevo nuevo.png --motor || true
+          test -f nuevo.png
+
+      - name: Juntar las dos capturas
+        run: |
+          python - <<'PY'
+          from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter
+          app = QGuiApplication([])
+          a, b = QImage("anterior.png"), QImage("nuevo.png")
+          h = max(a.height(), b.height()) + 44
+          out = QImage(a.width() + b.width() + 30, h, QImage.Format_RGB32)
+          out.fill(QColor("#444"))
+          p = QPainter(out)
+          p.setPen(QColor("white")); p.setFont(QFont("Segoe UI", 15, QFont.Bold))
+          p.drawText(10, 28, "ANTERIOR (main)"); p.drawText(a.width() + 30, 28, "NUEVO (rediseño)")
+          p.drawImage(0, 44, a); p.drawImage(a.width() + 30, 44, b)
+          p.end()
+          out.save("comparacion.png")
+          print("listo", out.width(), out.height())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comparacion-diseno
+          path: |
+            comparacion.png
+            anterior.png
+            nuevo.png
+      - name: Guardar las capturas en la rama capturas-ui
+        run: |
+          mkdir ../c && cp comparacion.png anterior.png nuevo.png ../c/
+          cd ../c && git init -q && git checkout -q -b capturas-ui
+          git config user.email "actions@github.com" && git config user.name "actions"
+          git add . && git commit -qm "capturas"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-ui

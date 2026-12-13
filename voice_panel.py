@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QTabWidget, QFileD
                                QListWidget, QProgressBar, QPushButton, QStackedWidget, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 import config
+import fluent_ui
 from core import speech
 from core.voice import VoiceSession
 
@@ -19,42 +20,48 @@ log = logging.getLogger("adv.voice")
 
 
 class _SideTabs(QWidget):
-    """Lista de secciones a la izquierda y la página elegida a la derecha (misma API que QTabWidget)."""
+    """Menú de secciones a la izquierda (Sidebar de Fluent Blue, o una lista simple) y la página a la derecha."""
+    ICONS = ("file-text", "type", "edit", "settings")
 
     def __init__(self) -> None:
         super().__init__()
-        self.list = QListWidget()
-        self.list.setFixedWidth(150)
         self.stack = QStackedWidget()
+        if fluent_ui.on():
+            from fluent_blue import Sidebar
+
+            self.menu = Sidebar(width=170)
+            self.menu.current_changed.connect(lambda k: self.stack.setCurrentIndex(int(k)))
+        else:
+            self.menu = QListWidget()
+            self.menu.setFixedWidth(150)
+            self.menu.currentRowChanged.connect(self.stack.setCurrentIndex)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.list)
+        lay.addWidget(self.menu)
         lay.addWidget(self.stack, 1)
-        self.list.currentRowChanged.connect(self.stack.setCurrentIndex)
 
     def addTab(self, w, label: str) -> None:
-        self.insertTab(self.stack.count(), w, label)
-
-    def insertTab(self, i: int, w, label: str) -> None:
-        self.stack.insertWidget(i, w)
-        self.list.insertItem(i, label)
-        if self.list.currentRow() < 0:
-            self.list.setCurrentRow(0)
-
-    def indexOf(self, w) -> int:
-        return self.stack.indexOf(w)
-
-    def removeTab(self, i: int) -> None:
-        if i >= 0:
-            self.list.takeItem(i)
-            self.stack.removeWidget(self.stack.widget(i))
+        i = self.stack.count()
+        self.stack.addWidget(w)
+        if fluent_ui.on():
+            self.menu.add_item(label, key=str(i), icon=self.ICONS[i] if i < len(self.ICONS) else None)
+            if i == 0:
+                self.menu.set_current("0")
+        else:
+            self.menu.addItem(label)
+            if i == 0:
+                self.menu.setCurrentRow(0)
 
     def setCurrentIndex(self, i: int) -> None:
-        self.list.setCurrentRow(i)
+        self.stack.setCurrentIndex(i)
+        if fluent_ui.on():
+            self.menu.set_current(str(i))
+        else:
+            self.menu.setCurrentRow(i)
 
 
 def _btn(text: str, slot) -> QPushButton:
-    b = QPushButton(text)
+    b = fluent_ui.button(text, size="small")
     b.setObjectName("small")
     b.setFocusPolicy(Qt.NoFocus)
     b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)  # el botón se ajusta al panel; nunca lo ensancha
@@ -139,9 +146,9 @@ class VoiceController:
             s.speech._thread.join(2)
         if key.startswith("in:"):
             inp = next((i for i in self.host.engine.inputs if i.name == key[3:]), None)
-            engine = speech.SpeechEngine(self.model_dir(), sensitivity=sens, source=inp.source)
+            engine = speech.SpeechEngine(self.model_dir(), sensitivity=sens, source=inp.source, gate=True)
         else:
-            engine = speech.SpeechEngine(self.model_dir(), int(key[4:]), sens)
+            engine = speech.SpeechEngine(self.model_dir(), int(key[4:]), sens, gate=True)
         s.start(engine)
         self.timer.start()
         return True
@@ -264,12 +271,6 @@ class VoiceTab(QScrollArea):
         self.refs.setSpacing(6)
         lay.addLayout(self.refs)
 
-        # 4. textos ya reconocidos
-        lay.addLayout(self._section("YA RECONOCIDO", "Limpiar todo", self.clear))
-        self.phrases = QVBoxLayout()
-        self.phrases.setSpacing(6)
-        lay.addLayout(self.phrases)
-
         # Configuración (Biblia y opciones): ventana aparte, para no llenar el panel
         self.dlg = QDialog(panel)
         self.dlg.setWindowTitle("Configuración de voz y Biblia")
@@ -302,10 +303,10 @@ class VoiceTab(QScrollArea):
         self.sens.setValue(int(self.c.cfg.get("voice_sens", 50)))
         self.sens.valueChanged.connect(lambda v: self.c.cfg.update(voice_sens=v))
         self.sens.sliderReleased.connect(self.panel.host.save)
-        self.detect = QCheckBox("Buscar referencias bíblicas")
+        self.detect = fluent_ui.switch("Buscar referencias bíblicas")
         self.detect.setChecked(bool(self.c.cfg.get("voice_detect", True)))
         self.detect.toggled.connect(self.set_detect)
-        self.live = QCheckBox("Subtítulos automáticos en Program")
+        self.live = fluent_ui.switch("Subtítulos automáticos en Program")
         self.live.setChecked(bool(self.c.cfg.get("voice_live_subs", False)))
         self.live.toggled.connect(self.set_live)
         self.model = _note("")
@@ -330,8 +331,14 @@ class VoiceTab(QScrollArea):
         opl.addWidget(self.dl_bar)
         opl.addLayout(_row(_btn("Descargar", self.download), _btn("Elegir carpeta…", self.pick_model)))
         opl.addStretch(1)
+        self._style_hosts = []
+        for label in ("Texto de la Biblia", "Títulos"):  # páginas fijas; su contenido se rehace al restablecer
+            sc = QScrollArea()
+            sc.setFrameShape(QFrame.NoFrame)
+            sc.setWidgetResizable(True)
+            self._style_hosts.append(sc)
+            self.dlg_tabs.addTab(sc, label)
         self.dlg_tabs.addTab(opts_page, "Opciones")
-        self._style_pages: list = []
         self.rebuild_style_pages()
         lay.addStretch(1)
         self.fill_sources()
@@ -349,20 +356,11 @@ class VoiceTab(QScrollArea):
         return row
 
     def rebuild_style_pages(self) -> None:
-        """Páginas de texto de la Biblia y de los títulos (van entre 'Biblia' y 'Opciones')."""
+        """Contenido de las páginas de texto de la Biblia y de los títulos."""
         from text_style_page import StylePage
 
-        for w in self._style_pages:
-            self.dlg_tabs.removeTab(self.dlg_tabs.indexOf(w))
-            w.deleteLater()
-        self._style_pages = []
-        for i, (tool, label) in enumerate((("bible", "Texto de la Biblia"), ("title", "Títulos"))):
-            sc = QScrollArea()
-            sc.setFrameShape(QFrame.NoFrame)
-            sc.setWidgetResizable(True)
-            sc.setWidget(StylePage(self.panel, tool))
-            self.dlg_tabs.insertTab(1 + i, sc, label)
-            self._style_pages.append(sc)
+        for host, tool in zip(self._style_hosts, ("bible", "title")):
+            host.setWidget(StylePage(self.panel, tool))
 
     def open_settings(self, tab: str = "") -> None:
         i = {"biblia": 0, "titulos": 2}.get(tab)
@@ -477,23 +475,9 @@ class VoiceTab(QScrollArea):
         cl.addWidget(_wrapped(preview if len(preview) < 120 else preview[:117] + "…"))
         s = self.c.session
         cl.addLayout(_row(_btn("Pasar a Program", lambda c=cand: self._do(lambda: s.show(c))),
-                          _btn("A Preview", lambda c=cand: self._do(lambda: s.ref_to_preview(c)))))
+                          _btn("Ocultar", lambda: self._do(s.hide_ref))))
         cl.addLayout(_row(_btn("Corregir…", lambda c=cand: self.panel.show_in_bible(c.ref, focus=True)),
                           _btn("Descartar", lambda c=cand: self.discard(c))))
-        return card
-
-    def _phrase_card(self, ph) -> QFrame:
-        card, cl = _card()
-        cl.addWidget(QLabel(ph.clock))
-        cl.itemAt(0).widget().setObjectName("sub")
-        cl.addWidget(_wrapped(ph.text))
-        for r in ph.refs:
-            badge = QLabel(f"Referencia: {r.ref}  ({r.percent}%)")
-            badge.setObjectName("badge")
-            cl.addWidget(badge)
-        s = self.c.session
-        cl.addLayout(_row(_btn("Pasar a Program", lambda u=ph.uid: self._do(lambda: s.send_phrase(u))),
-                          _btn("A Preview", lambda u=ph.uid: self._do(lambda: s.phrase_to_preview(u)))))
         return card
 
     def discard(self, cand) -> None:
@@ -505,15 +489,16 @@ class VoiceTab(QScrollArea):
     # -- estado -------------------------------------------------------------------------
     def refresh(self, changed: set) -> None:
         s = self.c.session
-        ready = speech.model_ready(self.c.model_dir())
-        dl = self.c.dl_thread is not None and self.c.dl_thread.is_alive()
-        self.dl_bar.setVisible(dl)
-        self.dl_bar.setValue(int(self.c.dl_progress * 100))
-        self.model.setText(("No se pudo descargar: " + self.c.dl_error) if self.c.dl_error
-                           else ("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
-        self.mic.setText("Micrófono: " + self.c.source_name())
-        self.go.setText("Detener escucha" if s.listening else "Iniciar escucha")
-        self.status.setText(s.error or s.status)
+        if not changed or "status" in changed or self.c.dl_thread is not None:  # lo pesado (disco, textos) solo si hace falta
+            ready = speech.model_ready(self.c.model_dir())
+            dl = self.c.dl_thread is not None and self.c.dl_thread.is_alive()
+            self.dl_bar.setVisible(dl)
+            self.dl_bar.setValue(int(self.c.dl_progress * 100))
+            self.model.setText(("No se pudo descargar: " + self.c.dl_error) if self.c.dl_error
+                               else ("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
+            self.mic.setText("Micrófono: " + self.c.source_name())
+            self.go.setText("Detener escucha" if s.listening else "Iniciar escucha")
+            self.status.setText(s.error or s.status)
         if "level" in changed:
             self.level.setValue(int(min(1.0, s.level * 3) * 100))
         if "transcript" in changed:
@@ -526,9 +511,4 @@ class VoiceTab(QScrollArea):
                 self.refs.addWidget(self._ref_card(c))
             if not s.suggestions.items:
                 self.refs.addWidget(_note("Sin referencias"))
-        if "phrases" in changed:
-            self._clear(self.phrases)
-            for ph in s.phrases[:20]:
-                self.phrases.addWidget(self._phrase_card(ph))
-            if not s.phrases:
-                self.phrases.addWidget(_note("Sin textos"))
+
