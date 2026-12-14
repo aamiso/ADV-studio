@@ -16,6 +16,8 @@ import config
 
 app = QApplication([])
 cfg, inputs = config.load()
+if "--clasico" not in sys.argv:
+    cfg["fluent_ui"] = True  # el diseño nuevo ya no es el predeterminado: se fuerza para medirlo
 colors, _ = m.apply_style(app, cfg) if hasattr(m, "apply_style") else (None, None)
 win = m.MainWindow(cfg, inputs, colors)
 win.resize(1366, 820)
