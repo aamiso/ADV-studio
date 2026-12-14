@@ -52,7 +52,8 @@ jobs:
           main.py
 
       - name: Humo del launcher (construye la ventana sin abrirla)
-        run: python -c "from PySide6.QtWidgets import QApplication; QApplication.exec = staticmethod(lambda *a: 0); import launcher; print('launcher listo', launcher.run())"
+        run: |
+          python -c "from PySide6.QtWidgets import QApplication; QApplication.exec = staticmethod(lambda *a: 0); import launcher; print('launcher listo', launcher.run())"
         env:
           QT_QPA_PLATFORM: offscreen
 
