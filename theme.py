@@ -200,7 +200,7 @@ QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QFontComboBox {{
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {c['accent']}; }}
 QComboBox QAbstractItemView {{ background: {c['panel']}; border: 2px solid {c['border']}; selection-background-color: {c['raised']}; selection-color: {c['text']}; }}
 QListWidget {{ background: {c['field']}; border: 2px solid {c['border']}; border-radius: 16px; padding: 4px; outline: none; }}
-QListWidget::item {{ padding: 8px 12px; border-radius: 12px; font-weight: 600; }}
+QListWidget::item {{ padding: 8px 8px; border-radius: 12px; font-weight: 600; }}
 QListWidget::item:hover {{ background: {c['raised']}; }}
 QListWidget::item:selected {{ background: {c['raised']}; color: {c['text']}; }}
 QTabWidget::pane {{ border: 2px solid {c['border']}; border-radius: 16px; background: {c['card']}; top: -2px; }}

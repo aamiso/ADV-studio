@@ -954,6 +954,7 @@ class MainWindow(QMainWindow):
         lay.setSpacing(6)
         lay.addWidget(self._label("Escenas", "panelTitle"))
         self.scene_list = QListWidget()
+        self.scene_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scene_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.scene_list.itemClicked.connect(lambda it: self.on_select_input(self.engine.scenes[self.scene_list.row(it)]))
         self.scene_list.customContextMenuRequested.connect(self._scene_menu_at)
