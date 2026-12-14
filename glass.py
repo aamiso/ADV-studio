@@ -16,9 +16,21 @@ from PySide6.QtGui import (QBrush, QColor, QCursor, QImage, QLinearGradient, QPa
                            QRadialGradient)
 from PySide6.QtWidgets import QApplication, QFrame, QWidget
 
-RADIUS = 10.0
+from theme import TOKENS as T
+
+RADIUS = float(T["radius"]["lg"])      # paneles grandes
+CARD_RADIUS = float(T["radius"]["md"])  # mosaicos, canales y tarjetas
 GLOW_RADIUS = 260.0
-_TINT = {"ref": QColor(236, 236, 238), "onair": QColor(255, 77, 94), "live": QColor(236, 236, 238)}
+SPOT_RADIUS = 90.0
+# tipo -> (color, grosor, opacidad del borde). Los tipos "preview", "program" y "mute" son estados fuertes (2 px).
+_TINT = {
+    "ref": (QColor(236, 236, 238), 1.2, 90),
+    "onair": (QColor(255, 77, 94), 1.2, 90),
+    "live": (QColor(236, 236, 238), 1.2, 90),
+    "preview": (QColor(236, 236, 238), 2.0, T["line"]["active"]),
+    "program": (QColor(255, 77, 94), 2.0, T["line"]["active"]),
+    "mute": (QColor(255, 77, 94), 1.6, 150),
+}
 
 
 def _backdrop_image() -> QImage:
@@ -84,14 +96,16 @@ _hub: _Hub | None = None
 class GlassFrame(QFrame):
     """Panel de vidrio: relleno translúcido, borde fino, reflejo arriba y luz suave que sigue al cursor."""
 
-    def __init__(self, parent=None, *, radius: float = RADIUS, light: bool = True, edge: str = "", alpha: int = 168) -> None:
+    def __init__(self, parent=None, *, radius: float = RADIUS, light: bool = True, edge: str = "", alpha: int = 168,
+                 name: str = "glass", plain: bool = False) -> None:
         super().__init__(parent)
         global _hub
-        self.setObjectName("glass")
+        self.setObjectName(name)
         self.radius, self.light, self.edge, self.alpha = radius, light, edge, alpha  # edge: lado con línea ("left", "right", "bottom") o "" = marco completo
+        self.plain = plain  # diseño clásico: se comporta como un QFrame normal
         self.hover, self.pos_ = 0.0, QPointF(0, 0)
-        self.tint: QColor | None = None
-        if light:
+        self.tint: tuple | None = None
+        if light and not plain:
             if _hub is None:
                 _hub = _Hub()
             _hub.add(self)
@@ -122,49 +136,87 @@ class GlassFrame(QFrame):
             self.update()
 
     # -- pintura -------------------------------------------------------------
-    def paintEvent(self, _e) -> None:
+    def paintEvent(self, e) -> None:
+        if self.plain:
+            QFrame.paintEvent(self, e)
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        w, h, hv = float(self.width()), float(self.height()), self.hover
+        w, h = float(self.width()), float(self.height())
+        t = self.hover
+        hv = t * t * (3.0 - 2.0 * t)  # entra y sale suave, sin tirones
         r = QRectF(0.5, 0.5, w - 1.0, h - 1.0)
         path = QPainterPath()
         path.addRoundedRect(r, self.radius, self.radius) if self.radius else path.addRect(r)
         p.fillPath(path, QColor(22, 22, 27, self.alpha))
         p.setClipPath(path)
-        sheen = QLinearGradient(0, 0, 0, min(h, 70))  # reflejo suave arriba
+        # luz fija de ambiente: esquina superior izquierda y reflejo arriba
+        amb = QRadialGradient(QPointF(0, 0), max(w, h) * 0.9)
+        amb.setColorAt(0.0, QColor(255, 255, 255, 12))
+        amb.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.fillRect(self.rect(), amb)
+        sheen = QLinearGradient(0, 0, 0, min(h, 70))
         sheen.setColorAt(0.0, QColor(255, 255, 255, 16))
         sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
         p.fillRect(QRectF(0, 0, w, min(h, 70)), sheen)
-        depth = QLinearGradient(0, h - 26, 0, h)  # sombra interior abajo: da profundidad
+        depth = QLinearGradient(0, h - 26, 0, h)
         depth.setColorAt(0.0, QColor(0, 0, 0, 0))
         depth.setColorAt(1.0, QColor(0, 0, 0, 70))
         p.fillRect(QRectF(0, max(0.0, h - 26), w, 26), depth)
+        tint = self.tint
+        if tint is not None:  # el estado seleccionado deja un lavado de su color bajo el borde
+            wash = QLinearGradient(0, 0, 0, min(h, 80))
+            wash.setColorAt(0.0, QColor(tint[0].red(), tint[0].green(), tint[0].blue(), 34))
+            wash.setColorAt(1.0, QColor(tint[0].red(), tint[0].green(), tint[0].blue(), 0))
+            p.fillRect(QRectF(0, 0, w, min(h, 80)), wash)
         if hv > 0.0:
-            glow = QRadialGradient(self.pos_, GLOW_RADIUS)
-            glow.setColorAt(0.0, QColor(255, 255, 255, int(30 * hv)))
-            glow.setColorAt(1.0, QColor(255, 255, 255, 0))
+            glow = QRadialGradient(self.pos_, GLOW_RADIUS)  # luz ancha que acompaña al cursor
+            glow.setColorAt(0.0, QColor(214, 224, 255, int(T["glow"]["ambient"] * hv)))
+            glow.setColorAt(1.0, QColor(214, 224, 255, 0))
             p.fillRect(self.rect(), glow)
+            spot = QRadialGradient(self.pos_, SPOT_RADIUS)  # brillo concentrado, como un reflejo en el cristal
+            spot.setColorAt(0.0, QColor(255, 255, 255, int(T["glow"]["spot"] * hv)))
+            spot.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.fillRect(self.rect(), spot)
         p.setClipping(False)
-        base = QColor(255, 255, 255, 30 + int(34 * hv))
-        if self.tint is not None:
-            base = QColor(self.tint.red(), self.tint.green(), self.tint.blue(), 90 + int(40 * hv))
+        if tint is not None:
+            base = QColor(tint[0].red(), tint[0].green(), tint[0].blue(), tint[2] + int(40 * hv))
+            width = tint[1]
+        else:
+            base = QColor(255, 255, 255, T["line"]["rest"] + int((T["line"]["hover"] - T["line"]["rest"]) * hv))
+            width = 1.2
         pen_brush = QBrush(base)
-        if hv > 0.0 and self.tint is None:  # el borde brilla más cerca del cursor
+        if hv > 0.0 and tint is None:  # el borde brilla más cerca del cursor
             bg = QRadialGradient(self.pos_, GLOW_RADIUS * 0.8)
-            bg.setColorAt(0.0, QColor(255, 255, 255, 30 + int(110 * hv)))
+            bg.setColorAt(0.0, QColor(255, 255, 255, 40 + int(T["glow"]["rim"] * hv)))
             bg.setColorAt(1.0, base)
             pen_brush = QBrush(bg)
-        p.setPen(QPen(pen_brush, 1.2))
+        p.setBrush(Qt.NoBrush)
         if self.edge:
             line = {"left": (0.5, 0, 0.5, h), "right": (w - 0.5, 0, w - 0.5, h), "bottom": (0, h - 0.5, w, h - 0.5)}[self.edge]
+            p.setPen(QPen(pen_brush, width))
             p.drawLine(QPointF(line[0], line[1]), QPointF(line[2], line[3]))
-        else:
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(path)
-            top = QLinearGradient(0, 0, w, 0)  # filo de luz en el borde superior
-            top.setColorAt(0.0, QColor(255, 255, 255, 0))
-            top.setColorAt(0.5, QColor(255, 255, 255, 60 + int(50 * hv)))
-            top.setColorAt(1.0, QColor(255, 255, 255, 0))
-            p.setPen(QPen(QBrush(top), 1.0))
-            m = self.radius
-            p.drawLine(QPointF(m, 1.5), QPointF(w - m, 1.5))
+            return
+        inset = width / 2.0
+        rr = QRectF(inset, inset, w - width, h - width)
+        bp = QPainterPath()
+        bp.addRoundedRect(rr, self.radius, self.radius) if self.radius else bp.addRect(rr)
+        p.setPen(QPen(pen_brush, width))
+        p.drawPath(bp)
+        if hv > 0.0 and self.radius:  # segundo filo interior, solo cerca del cursor
+            rim = QRadialGradient(self.pos_, GLOW_RADIUS * 0.6)
+            rim.setColorAt(0.0, QColor(255, 255, 255, int(46 * hv)))
+            rim.setColorAt(1.0, QColor(255, 255, 255, 0))
+            ip = QPainterPath()
+            ip.addRoundedRect(rr.adjusted(1.4, 1.4, -1.4, -1.4), max(self.radius - 1.4, 1.0), max(self.radius - 1.4, 1.0))
+            p.setPen(QPen(QBrush(rim), 1.0))
+            p.drawPath(ip)
+        # filo de luz en el borde superior; con el cursor, se desplaza hacia él
+        cx = self.pos_.x() / w if (hv > 0.0 and w > 0) else 0.5
+        top = QLinearGradient(0, 0, w, 0)
+        top.setColorAt(0.0, QColor(255, 255, 255, 0))
+        top.setColorAt(max(0.05, min(0.95, cx)), QColor(255, 255, 255, 60 + int(90 * hv)))
+        top.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.setPen(QPen(QBrush(top), 1.0))
+        m = self.radius
+        p.drawLine(QPointF(m, 1.5), QPointF(w - m, 1.5))

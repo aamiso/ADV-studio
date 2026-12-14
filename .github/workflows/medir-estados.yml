@@ -1,0 +1,45 @@
+name: Capturas de estados y CPU antes y despues
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: [.github/workflows/medir-estados.yml, tools/captura_ui.py, tools/medir_cpu.py]
+
+permissions:
+  contents: write
+
+jobs:
+  medir:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: despues
+      - uses: actions/checkout@v4
+        with:
+          ref: b270886
+          path: antes
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r despues/requirements.txt
+      - name: Estados del diseno nuevo
+        run: |
+          timeout 200 python despues/tools/captura_ui.py despues e_normal.png --motor --estados || true
+      - name: CPU antes (iteracion 2)
+        run: |
+          cp despues/tools/medir_cpu.py antes/tools/ && timeout 120 python antes/tools/medir_cpu.py antes 2>&1 | tee cpu_antes.txt || true
+      - name: CPU despues (iteracion 3)
+        run: |
+          timeout 120 python despues/tools/medir_cpu.py despues 2>&1 | tee cpu_despues.txt || true
+      - name: Guardar en la rama capturas-estados
+        run: |
+          mkdir ../c && cp e_*.png cpu_*.txt ../c/ 2>/dev/null || true
+          cd ../c && git init -q && git checkout -q -b capturas-estados
+          git config user.email "actions@github.com" && git config user.name "actions"
+          git add . && git commit -qm "estados" 
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-estados

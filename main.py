@@ -38,10 +38,10 @@ def _excepthook(exc_type, exc, tb):
 
 sys.excepthook = _excepthook
 
-from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
-                               QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                               QInputDialog, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import config  # noqa: E402
@@ -257,7 +257,9 @@ class MainWindow(QMainWindow):
         return d
 
     def _nav(self, text: str, slot, icon_name: str) -> QPushButton:
-        b = fluent_ui.button(text, "ghost", icon=icon_name)
+        b = fluent_ui.button(text, "ghost")
+        b.setIcon(icon({"layout": "grid", "settings": "gear"}.get(icon_name, icon_name), self.colors["text"]))  # mismos iconos que el resto
+        b.setIconSize(QSize(18, 18))
         b.setObjectName("nav")
         b.setFocusPolicy(Qt.NoFocus)
         b.clicked.connect(slot)
@@ -320,9 +322,16 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(bar)
         v.setContentsMargins(14, 8, 14, 8)
         v.setSpacing(8)
+        content = QVBoxLayout()  # las dos filas van centradas en el panel, sin hueco a un lado
+        content.setSpacing(8)
+        ch = QHBoxLayout()
+        ch.addStretch(1)
+        ch.addLayout(content)
+        ch.addStretch(1)
+        v.addLayout(ch)
         h = QHBoxLayout()
         h.setSpacing(10)
-        v.addLayout(h)
+        content.addLayout(h)
         h.addWidget(self._label("Transición", "panelTitle"))
         cut = QPushButton("Corte")
         cut.setObjectName("transition")
@@ -361,7 +370,7 @@ class MainWindow(QMainWindow):
         h.addStretch(1)
         h = QHBoxLayout()  # segunda fila: los 8 overlays
         h.setSpacing(6)
-        v.addLayout(h)
+        content.addLayout(h)
         h.addWidget(self._label("Overlays", "panelTitle"))
         h.addSpacing(4)
         self.overlay_btns = []
@@ -377,8 +386,8 @@ class MainWindow(QMainWindow):
             h.addWidget(b)
             self.overlay_btns.append(b)
         self.overlay_info = self._label("Ninguno activo", "sub")
-        self.overlay_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.overlay_info.setMinimumWidth(70)
+        self.overlay_info.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.overlay_info.setMinimumWidth(110)
         h.addSpacing(6)
         h.addWidget(self.overlay_info)
         h.addStretch(1)
@@ -927,7 +936,8 @@ class MainWindow(QMainWindow):
         self.scene_list.blockSignals(True)
         self.scene_list.clear()
         for sc in e.scenes:
-            self.scene_list.addItem(sc.name + ("   (en vivo)" if sc is e.program else ""))
+            it = QListWidgetItem(icon("scene", self.colors["sub"]), sc.name + ("   (en vivo)" if sc is e.program else ""))
+            self.scene_list.addItem(it)
         if self.current_scene() in e.scenes:
             self.scene_list.setCurrentRow(e.scenes.index(self.current_scene()))
         self.scene_list.blockSignals(False)

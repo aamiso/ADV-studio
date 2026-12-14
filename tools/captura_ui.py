@@ -60,6 +60,29 @@ if "--hover" in sys.argv:  # fuerza la luz del cursor en un par de paneles para 
             panel.update()
     pump(0.3)
 win.grab().save(out)
+if "--estados" in sys.argv:  # estados reales: el cursor de verdad sobre un panel, un botón y un canal; canal silenciado
+    import widgets as _w
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QCursor
+
+    def mover(wd, fx=0.5, fy=0.5):
+        QCursor.setPos(wd.mapToGlobal(QPoint(int(wd.width() * fx), int(wd.height() * fy))))
+        pump(0.9)
+
+    base = out[:-4]
+    panel = win.duration.parentWidget()
+    while panel is not None and not hasattr(panel, "hover"):
+        panel = panel.parentWidget()
+    strips = win.findChildren(_w.AudioStrip)
+    for nombre, wd, fx in (("hover_panel", panel, 0.2), ("hover_boton", win.effect_btn, 0.5), ("hover_canal", strips[0] if strips else None, 0.5)):
+        if wd is not None:
+            mover(wd, fx)
+            win.grab().save(f"{base}_{nombre}.png")
+    if strips:
+        QCursor.setPos(win.mapToGlobal(QPoint(5, 5)))
+        strips[0].mute.setChecked(True)
+        pump(0.9)
+        win.grab().save(f"{base}_mute.png")
 print("captura guardada:", out, "| motor:", getattr(win, "_engine_ok", None), "| diseño nuevo:", hasattr(m, "apply_style"), flush=True)
 os._exit(0)
 # (se vuelve a lanzar la comparación)
