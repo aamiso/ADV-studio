@@ -1424,7 +1424,8 @@ def apply_style(app, cfg: dict):
     """Pone el estilo de la aplicación. El diseño clásico se usa por defecto; Fluent Blue queda como opción
     explícita. Devuelve (colores, hoja de estilo)."""
     fluent = bool(cfg.get("fluent_ui", True)) and "--clasico" not in sys.argv and fluent_ui.enable()
-    dark = True if fluent else theme.is_dark(app)
+    pref = cfg.get("theme", "auto")  # lo elige ADV Launcher; el diseño nuevo siempre es oscuro
+    dark = True if fluent else (pref == "dark" or (pref != "light" and theme.is_dark(app)))
     qss = theme.build_qss(dark, fluent)
     if fluent:
         qss += "\n" + fluent_ui.qss(app.styleSheet())  # las reglas de Switch y Sidebar que acaba de poner Fluent Blue

@@ -51,14 +51,22 @@ jobs:
           --hidden-import PySide6.QtSvg
           main.py
 
-      - name: Mostrar lo que quedó dentro del programa
+      - name: Humo del launcher (construye la ventana sin abrirla)
+        run: python -c "from PySide6.QtWidgets import QApplication; QApplication.exec = staticmethod(lambda *a: 0); import launcher; print('launcher listo', launcher.run())"
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Armar ADV Launcher y juntar todo
         run: |
-          Get-ChildItem dist/ADV-Transmiter-Studio | Select-Object -First 40 | Format-Table Name, Length
-          (Get-ChildItem dist/ADV-Transmiter-Studio -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
+          pyinstaller --noconfirm --windowed --name ADV-Launcher launcher.py
+          New-Item -ItemType Directory -Force dist/ADV-Launcher/apps | Out-Null
+          Move-Item dist/ADV-Transmiter-Studio dist/ADV-Launcher/apps/ADV-Transmiter-Studio
+          Get-ChildItem dist/ADV-Launcher | Format-Table Name
+          Get-ChildItem dist/ADV-Launcher/apps/ADV-Transmiter-Studio | Select-Object -First 15 | Format-Table Name
 
       - name: Subir el programa para descargarlo
         uses: actions/upload-artifact@v4
         with:
-          name: ADV-Transmiter-Studio-windows
-          path: dist/ADV-Transmiter-Studio
+          name: ADV-Launcher-windows
+          path: dist/ADV-Launcher
           if-no-files-found: error
