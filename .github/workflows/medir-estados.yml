@@ -21,7 +21,7 @@ jobs:
           path: despues
       - uses: actions/checkout@v4
         with:
-          ref: b270886
+          ref: b27088647d0c72f06089a8a53c0d0de53a6e312c
           path: antes
       - uses: actions/setup-python@v5
         with:
