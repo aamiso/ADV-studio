@@ -199,7 +199,7 @@ def _card(kind: str = "") -> tuple[QFrame, QVBoxLayout]:
         f.setObjectName("card")
     f.setProperty("kind", kind)
     lay = QVBoxLayout(f)
-    lay.setContentsMargins(8, 6, 8, 6)
+    lay.setContentsMargins(12, 10, 12, 10)
     lay.setSpacing(4)
     return f, lay
 
@@ -259,7 +259,7 @@ class VoiceTab(QScrollArea):
         live, ll = _card("live")
         self.now = _wrapped("", "liveText")
         self.now.setMinimumHeight(34)
-        self.now.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.now.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         ll.addWidget(self.now)
         lay.addWidget(live)
         self.onair, ol = _card("onair")

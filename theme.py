@@ -122,7 +122,7 @@ QMenu::separator {{ height: 1px; background: {c['border']}; margin: 4px 6px; }}
 TOKENS = {
     "fill": {"flat": 10, "raised": 16, "hover": 26, "pressed": 8},      # relleno de controles sobre el vidrio
     "line": {"rest": 32, "hover": 70, "active": 200, "focus": 120},      # bordes: reposo, hover, estado fuerte, foco
-    "radius": {"sm": 10, "md": 14, "lg": 18},  # md: tarjetas y controles; lg: paneles grandes
+    "radius": {"sm": 10, "md": 12, "lg": 16},  # lg: todo marco (paneles, tarjetas, listas); md: controles; sm: elementos dentro de listas y menús
     "glow": {"ambient": 22, "spot": 34, "rim": 120},                     # luz al pasar el cursor
     "text": {"caption": 11, "body": 13, "title": 16},                    # tamaños de letra
 }
@@ -137,31 +137,31 @@ QMainWindow, QDialog {{ background: {c['bg']}; }}
 QLabel {{ background: transparent; }}
 QLabel#sub {{ color: {c['sub']}; font-size: 12px; }}
 QLabel#panelTitle {{ color: {c['sub']}; font-size: 11px; font-weight: 600; padding-left: 2px; }}
-QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 2px solid {c['border']}; border-radius: 14px; padding: 4px 8px; }}
+QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 2px solid {c['border']}; border-radius: 12px; padding: 4px 8px; }}
 
 QFrame#topBar {{ background: {c['panel']}; border: none; border-bottom: 2px solid {c['border']}; }}
-QLabel#brandMark {{ background: {c['accent']}; color: {c['on_accent']}; border-radius: 14px; font-size: 16px; font-weight: 700; }}
+QLabel#brandMark {{ background: {c['accent']}; color: {c['on_accent']}; border-radius: 12px; font-size: 16px; font-weight: 700; }}
 QLabel#brand {{ font-size: 16px; font-weight: 700; }}
 QLabel#crumb {{ color: {c['sub']}; font-size: 12px; font-weight: 600; background: {c['field']}; border: 2px solid {c['border']};
-    border-radius: 14px; padding: 3px 12px; }}
+    border-radius: 12px; padding: 3px 12px; }}
 QLabel#statusText {{ color: {c['sub']}; font-size: 12px; font-weight: 600; }}
 QLabel#chip {{ color: {c['sub']}; font-size: 12px; font-weight: 600; background: {c['card']}; border: 2px solid {c['border']};
-    border-radius: 14px; padding: 3px 10px; }}
+    border-radius: 12px; padding: 3px 10px; }}
 
 QFrame#rail {{ background: {c['panel']}; border: none; border-right: 2px solid {c['border']}; }}
 QFrame#railPanel {{ background: transparent; border: none; }}
-QPushButton#nav {{ background: transparent; border: 2px solid transparent; border-radius: 14px; padding: 8px 12px;
+QPushButton#nav {{ background: transparent; border: 2px solid transparent; border-radius: 12px; padding: 8px 12px;
     text-align: left; font-weight: 600; min-height: 20px; }}
 QPushButton#nav:hover {{ background: {c['raised']}; }}
 QPushButton#nav:pressed {{ background: {c['card']}; }}
 
 QFrame#dock {{ background: {c['panel']}; border: none; border-left: 2px solid {c['border']}; }}
-QFrame#mixerCard {{ background: {c['card']}; border: 2px solid {c['border']}; border-radius: 14px; }}
+QFrame#mixerCard {{ background: {c['card']}; border: 2px solid {c['border']}; border-radius: 16px; }}
 QFrame#biblePanel {{ background: transparent; border: none; }}
-QFrame#bar {{ background: {c['card']}; border: 2px solid {c['border']}; border-radius: 14px; }}
-QFrame#tile {{ background: {c['card']}; border: 2px solid {c['border']}; border-radius: 14px; }}
-QFrame#strip {{ background: {c['raised']}; border: 2px solid {c['border']}; border-radius: 14px; }}
-QFrame#card {{ background: {c['raised']}; border: 2px solid {c['border']}; border-radius: 14px; }}
+QFrame#bar {{ background: {c['card']}; border: 2px solid {c['border']}; border-radius: 16px; }}
+QFrame#tile {{ background: {c['card']}; border: 2px solid {c['border']}; border-radius: 16px; }}
+QFrame#strip {{ background: {c['raised']}; border: 2px solid {c['border']}; border-radius: 16px; }}
+QFrame#card {{ background: {c['raised']}; border: 2px solid {c['border']}; border-radius: 16px; }}
 QFrame#card[kind="ref"] {{ border-color: {c['accent']}; }}
 QFrame#card[kind="live"] {{ border-left: 4px solid {c['accent']}; }}
 QFrame#card[kind="onair"] {{ border-color: {c['danger']}; }}
@@ -175,7 +175,7 @@ QLabel#paneBar {{ color: #ffffff; font-weight: 700; font-size: 12px; padding-lef
 QLabel#paneBar[role="preview"] {{ background: {c['raised']}; color: {c['text']}; }}
 QLabel#paneBar[role="program"] {{ background: {c['danger']}; }}
 
-QPushButton, QToolButton {{ background: {c['btn']}; border: 2px solid {c['border']}; border-radius: 14px; padding: 6px 12px;
+QPushButton, QToolButton {{ background: {c['btn']}; border: 2px solid {c['border']}; border-radius: 12px; padding: 6px 12px;
     min-height: 18px; font-weight: 600; }}
 QPushButton:hover, QToolButton:hover {{ background: {c['btn_hover']}; }}
 QPushButton:pressed, QToolButton:pressed {{ background: {c['btn_press']}; }}
@@ -190,20 +190,20 @@ QToolButton#gear {{ border: none; background: transparent; padding: 3px; }}
 QToolButton#gear:hover {{ background: {c['btn_hover']}; }}
 QPushButton#small {{ padding: 5px 6px; }}
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: none; }}
-QPushButton#rec, QPushButton#stream {{ padding: 7px 16px; border-radius: 14px; min-height: 22px; }}
+QPushButton#rec, QPushButton#stream {{ padding: 7px 16px; border-radius: 12px; min-height: 22px; }}
 QPushButton#rec[on="true"], QPushButton#stream[on="true"] {{ background: {c['danger']}; color: #ffffff; border-color: {c['danger']}; }}
 QPushButton#stream {{ background: {c['accent']}; border-color: {c['accent']}; color: {c['on_accent']}; }}
 
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QFontComboBox {{
-    background: {c['field']}; border: 2px solid {c['border']}; border-radius: 14px; padding: 5px 8px;
+    background: {c['field']}; border: 2px solid {c['border']}; border-radius: 12px; padding: 6px 12px;
     selection-background-color: {c['accent']}; selection-color: {c['on_accent']}; }}
 QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {c['accent']}; }}
 QComboBox QAbstractItemView {{ background: {c['panel']}; border: 2px solid {c['border']}; selection-background-color: {c['raised']}; selection-color: {c['text']}; }}
-QListWidget {{ background: {c['field']}; border: 2px solid {c['border']}; border-radius: 14px; padding: 4px; outline: none; }}
-QListWidget::item {{ padding: 8px 10px; border-radius: 14px; font-weight: 600; }}
+QListWidget {{ background: {c['field']}; border: 2px solid {c['border']}; border-radius: 16px; padding: 4px; outline: none; }}
+QListWidget::item {{ padding: 8px 12px; border-radius: 12px; font-weight: 600; }}
 QListWidget::item:hover {{ background: {c['raised']}; }}
 QListWidget::item:selected {{ background: {c['raised']}; color: {c['text']}; }}
-QTabWidget::pane {{ border: 2px solid {c['border']}; border-radius: 14px; background: {c['card']}; top: -2px; }}
+QTabWidget::pane {{ border: 2px solid {c['border']}; border-radius: 16px; background: {c['card']}; top: -2px; }}
 QTabBar::tab {{ padding: 8px 14px; border: none; color: {c['sub']}; font-weight: 600; }}
 QTabBar::tab:hover {{ color: {c['text']}; }}
 QTabBar::tab:selected {{ color: {c['text']}; border-bottom: 3px solid {c['accent']}; }}
@@ -226,8 +226,8 @@ QScrollBar:vertical {{ width: 10px; background: transparent; }}
 QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 5px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QMenu {{ background: {c['panel']}; border: 2px solid {c['border']}; border-radius: 14px; padding: 5px; }}
-QMenu::item {{ padding: 7px 20px; border-radius: 14px; font-weight: 600; }}
+QMenu {{ background: {c['panel']}; border: 2px solid {c['border']}; border-radius: 16px; padding: 5px; }}
+QMenu::item {{ padding: 7px 20px; border-radius: 10px; font-weight: 600; }}
 QMenu::item:selected {{ background: {c['raised']}; }}
 QFrame#divider {{ background: {c['border']}; border: none; border-radius: 1px; }}
 QMenu::separator {{ height: 2px; background: {c['border']}; margin: 5px 6px; }}

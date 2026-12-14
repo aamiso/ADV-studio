@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QWidget
 from theme import TOKENS as T
 
 RADIUS = float(T["radius"]["lg"])      # paneles grandes
-CARD_RADIUS = float(T["radius"]["md"])  # mosaicos, canales y tarjetas
+CARD_RADIUS = RADIUS  # mosaicos, canales y tarjetas: mismo radio que los paneles, para que todos los marcos sean iguales
 GLOW_RADIUS = 260.0
 SPOT_RADIUS = 90.0
 # tipo -> (color, grosor, opacidad del borde). Los tipos "preview", "program" y "mute" son estados fuertes (2 px).
