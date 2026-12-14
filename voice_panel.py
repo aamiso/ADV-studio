@@ -192,14 +192,14 @@ class VoiceController:
 
 def _card(kind: str = "") -> tuple[QFrame, QVBoxLayout]:
     if fluent_ui.on():
-        f = glass.GlassFrame(radius=glass.CARD_RADIUS, alpha=150)
+        f = glass.GlassFrame(radius=10.0, alpha=150)
         f.setKind(kind)
     else:
         f = QFrame()
         f.setObjectName("card")
     f.setProperty("kind", kind)
     lay = QVBoxLayout(f)
-    lay.setContentsMargins(12, 10, 12, 10)
+    lay.setContentsMargins(8, 6, 8, 6)
     lay.setSpacing(4)
     return f, lay
 
@@ -259,7 +259,7 @@ class VoiceTab(QScrollArea):
         live, ll = _card("live")
         self.now = _wrapped("", "liveText")
         self.now.setMinimumHeight(34)
-        self.now.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.now.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         ll.addWidget(self.now)
         lay.addWidget(live)
         self.onair, ol = _card("onair")

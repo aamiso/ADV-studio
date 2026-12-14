@@ -9,10 +9,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QPainter
 
 import fluent_ui
-import time
-
-import glass
-from icons import TYPE_ICON, icon
+from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
 
@@ -96,38 +93,22 @@ class NativeVideo(QWidget):
 
 
 class LevelBar(QWidget):
-    """Medidor de volumen (de -60 a 0 dB). Mantiene el pico un instante y solo se repinta si se mueve un segmento."""
+    """Medidor de volumen horizontal (de -60 a 0 dB)."""
 
     def __init__(self, parent=None, vertical: bool = False) -> None:
         super().__init__(parent)
         self.db = -100.0
-        self.peak, self._peak_t = -100.0, 0.0
-        self._key = None
         self.bg = QColor("#e6e6ea")
         self.vertical = vertical
         if vertical:
             self.setFixedWidth(12 if fluent_ui.on() else 10)
-            if fluent_ui.on():  # opaco: repintar el medidor no obliga a repintar el vidrio de detrás
-                self.setAttribute(Qt.WA_OpaquePaintEvent)
         else:
             self.setFixedHeight(10)
-
-    @staticmethod
-    def _steps(db: float) -> int:
-        return int(min(max((db + 60.0) / 60.0, 0.0), 1.0) * 48 + 0.5)
 
     def set_db(self, db: float) -> None:
         # baja despacio para que se lea bien
         self.db = max(db, self.db - 3.0) if db < self.db else db
-        now = time.monotonic()
-        if self.db >= self.peak:
-            self.peak, self._peak_t = self.db, now
-        elif now - self._peak_t > 1.2:  # el pico se queda 1,2 s y luego cae
-            self.peak = max(self.db, self.peak - 4.0)
-        key = (self._steps(self.db), self._steps(self.peak))
-        if key != self._key:  # sin cambio visible, sin repintar
-            self._key = key
-            self.update()
+        self.update()
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -135,19 +116,12 @@ class LevelBar(QWidget):
         r = QRectF(self.rect())
         p.setPen(Qt.NoPen)
         if self.vertical and fluent_ui.on():  # medidor por segmentos, como en una consola de audio
-            p.fillRect(self.rect(), QColor(16, 16, 20))
             n = 24
             h = r.height() / n
-            lit_n, peak_n = self._steps(self.db) // 2, self._steps(self.peak) // 2
             for i in range(n):
                 db = -60.0 + (i + 1) * 60.0 / n
-                zone = QColor("#35d07f") if db <= -12 else QColor("#ffc233") if db <= -3 else QColor("#ff4d5e")
-                if i < lit_n:
-                    col = zone
-                elif i == peak_n - 1 and peak_n > lit_n:  # marca de pico
-                    col = QColor(zone.red(), zone.green(), zone.blue(), 200)
-                else:
-                    col = QColor(255, 255, 255, 16)
+                lit = self.db >= db - 60.0 / n * 0.5
+                col = (QColor("#35d07f") if db <= -12 else QColor("#ffc233") if db <= -3 else QColor("#ff4d5e")) if lit else self.bg
                 p.setBrush(col)
                 p.drawRoundedRect(QRectF(r.x(), r.bottom() - (i + 1) * h + 1, r.width(), h - 1), 1.5, 1.5)
             return
@@ -164,7 +138,7 @@ class LevelBar(QWidget):
                 p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * frac, r.height()), 2, 2)
 
 
-class InputTile(glass.GlassFrame):
+class InputTile(QFrame):
     """Mosaico de un input: miniatura (o medidor de audio), nombre y engranaje de configuración."""
 
     selected = Signal(object)
@@ -172,9 +146,9 @@ class InputTile(glass.GlassFrame):
     menu_requested = Signal(object, QPoint)
 
     def __init__(self, inp, index: int, engine, colors: dict, parent=None) -> None:
-        new = fluent_ui.on()
-        super().__init__(parent, radius=glass.CARD_RADIUS, alpha=110, name="tile", plain=not new)
+        super().__init__(parent)
         self.inp = inp
+        self.setObjectName("tile")
         self.setProperty("state", "")
         self.setFixedWidth(TILE_VIDEO_W + METER_W + 24)
         self.video: NativeVideo | None = None
@@ -188,10 +162,6 @@ class InputTile(glass.GlassFrame):
         head.setContentsMargins(0, 0, 0, 0)
         self.title = QLabel()
         self.title.setMinimumWidth(10)
-        if fluent_ui.on():  # icono del tipo de input, mismo trazo que el resto
-            ti = QLabel()
-            ti.setPixmap(icon(TYPE_ICON.get(inp.type_key, "film"), colors["sub"]).pixmap(16, 16))
-            head.addWidget(ti)
         gear = QToolButton()
         gear.setObjectName("gear")
         gear.setIcon(icon("gear", colors["sub"]))
@@ -243,7 +213,6 @@ class InputTile(glass.GlassFrame):
             self.setProperty("state", state)
             self.style().unpolish(self)
             self.style().polish(self)
-            self.setKind(state if state in ("preview", "program") else "")
 
     def shutdown(self) -> None:
         if self.video is not None:
@@ -337,12 +306,12 @@ class PlayerBar(QWidget):
             self.label.setText("sin archivo")
 
 
-class _StripBase(glass.GlassFrame):
+class _StripBase(QFrame):
     """Canal vertical del mezclador: volumen, medidor, silenciar."""
 
     def __init__(self, title: str, volume: float, muted: bool, colors: dict, parent=None) -> None:
-        new = fluent_ui.on()
-        super().__init__(parent, radius=glass.CARD_RADIUS, alpha=110, name="strip" if new else "tile", plain=not new)
+        super().__init__(parent)
+        self.setObjectName("strip" if fluent_ui.on() else "tile")
         self.setProperty("state", "")
         self.setFixedWidth(78 if fluent_ui.on() else 68)
         self.lay = QVBoxLayout(self)
@@ -376,11 +345,7 @@ class _StripBase(glass.GlassFrame):
         self.mute = QToolButton()
         self.mute.setText("Silenciar")
         self.mute.setCheckable(True)
-        self.mute.setObjectName("mute")
         self.mute.setChecked(muted)
-        self.mute.toggled.connect(lambda on: self.setKind("mute" if on else ""))  # el canal silenciado se marca en rojo
-        if muted:
-            self.setKind("mute")
         self.mute.setFocusPolicy(Qt.NoFocus)
         self.mute.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
         self.lay.addWidget(self.mute)
