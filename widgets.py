@@ -107,6 +107,8 @@ class LevelBar(QWidget):
         self.vertical = vertical
         if vertical:
             self.setFixedWidth(12 if fluent_ui.on() else 10)
+            if fluent_ui.on():  # opaco: repintar el medidor no obliga a repintar el vidrio de detrás
+                self.setAttribute(Qt.WA_OpaquePaintEvent)
         else:
             self.setFixedHeight(10)
 
@@ -133,6 +135,7 @@ class LevelBar(QWidget):
         r = QRectF(self.rect())
         p.setPen(Qt.NoPen)
         if self.vertical and fluent_ui.on():  # medidor por segmentos, como en una consola de audio
+            p.fillRect(self.rect(), QColor(16, 16, 20))
             n = 24
             h = r.height() / n
             lit_n, peak_n = self._steps(self.db) // 2, self._steps(self.peak) // 2

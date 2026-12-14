@@ -32,10 +32,10 @@ jobs:
           timeout 200 python despues/tools/captura_ui.py despues e_normal.png --motor --estados || true
       - name: CPU antes (iteracion 2)
         run: |
-          cp despues/tools/medir_cpu.py antes/tools/ && timeout 120 python antes/tools/medir_cpu.py antes 2>&1 | tee cpu_antes.txt || true
+          cp despues/tools/medir_cpu.py antes/tools/ && for i in 1 2; do timeout 120 python antes/tools/medir_cpu.py antes 2>&1 | tee -a cpu_antes.txt || true; done
       - name: CPU despues (iteracion 3)
         run: |
-          timeout 120 python despues/tools/medir_cpu.py despues 2>&1 | tee cpu_despues.txt || true
+          for i in 1 2; do timeout 120 python despues/tools/medir_cpu.py despues 2>&1 | tee -a cpu_despues.txt || true; done
       - name: Guardar en la rama capturas-estados
         run: |
           mkdir ../c && cp e_*.png cpu_*.txt ../c/ 2>/dev/null || true
