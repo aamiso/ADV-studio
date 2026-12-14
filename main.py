@@ -139,7 +139,53 @@ class MainWindow(QMainWindow):
     # ==================================================================
     # Construcción de la ventana
     # ==================================================================
+    def _build_menus(self) -> None:
+        """Menús de escritorio con acciones que ya existen en ADV Studio."""
+        menu = self.menuBar()
+
+        file_menu = menu.addMenu("File")
+        file_menu.addAction("Configuración…", self.on_settings)
+        file_menu.addSeparator()
+        file_menu.addAction("Salir", self.close)
+
+        edit_menu = menu.addMenu("Edit")
+        edit_menu.addAction("Atajos de teclado…", self.edit_shortcuts)
+
+        view_menu = menu.addMenu("View")
+        view_menu.addAction("Multiview", self.open_multiview)
+        view_menu.addAction("Salida limpia", self.open_clean_output)
+
+    def _production_bar(self) -> QWidget:
+        bar = QFrame()
+        bar.setObjectName("productionBar")
+        bar.setFixedHeight(48)
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(14, 5, 14, 5)
+        h.setSpacing(10)
+
+        self.status = QLabel("Iniciando el motor…")
+        self.status.setObjectName("sub")
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status.setMinimumWidth(80)
+        h.addWidget(self.status, 1)
+
+        self.perf = QLabel("")
+        self.perf.setObjectName("sub")
+        h.addWidget(self.perf)
+
+        self.info = QLabel("")
+        self.info.setObjectName("sub")
+        h.addWidget(self.info)
+
+        h.addSpacing(8)
+        self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
+        self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
+        h.addWidget(self.rec_btn)
+        h.addWidget(self.stream_btn)
+        return bar
+
     def _build_ui(self) -> None:
+        self._build_menus()
         if fluent_ui.on():
             self._build_ui_new()
             return
@@ -213,12 +259,6 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(14, 8, 14, 8)
         h.setSpacing(8)
         self.add_btn = self._button("Agregar input", self.on_add_input)
-        self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
-        self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
-        self.status = QLabel("Iniciando el motor…")
-        self.status.setObjectName("sub")
-        self.info = QLabel("")
-        self.info.setObjectName("sub")
         settings_btn = QToolButton()
         settings_btn.setObjectName("gear")
         settings_btn.setText("Configuración")
@@ -232,16 +272,9 @@ class MainWindow(QMainWindow):
         tools_btn = self._button("Herramientas", lambda *_: None)
         tools_btn.setMenu(self._tools_menu())
         h.addWidget(tools_btn)
-        h.addWidget(self.rec_btn)
-        h.addWidget(self.stream_btn)
-        h.addSpacing(12)
-        h.addWidget(self.status, 1)
-        self.perf = QLabel("")
-        self.perf.setObjectName("sub")
-        h.addWidget(self.perf)
-        h.addWidget(self.info)
         h.addWidget(settings_btn)
         root.addWidget(bar)
+        root.insertWidget(0, self._production_bar())
 
         self._shortcuts_setup()
 
@@ -518,7 +551,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         fl = m.addAction("Diseño Fluent Blue (reiniciar para aplicar)")
         fl.setCheckable(True)
-        fl.setChecked(bool(self.cfg.get("fluent_ui", True)))
+        fl.setChecked(bool(self.cfg.get("fluent_ui", False)))
         fl.toggled.connect(self._set_fluent)
         m.addSeparator()
         m.addAction("Guardar preset…", self.preset_save)
@@ -1395,9 +1428,9 @@ class MainWindow(QMainWindow):
 
 
 def apply_style(app, cfg: dict):
-    """Pone el estilo de toda la aplicación. Diseño nuevo (Fluent Blue, oscuro) salvo que se pida el clásico con
-    --clasico o desde Herramientas; si Fluent Blue no carga, queda el clásico. Devuelve (colores, hoja de estilo)."""
-    fluent = bool(cfg.get("fluent_ui", True)) and "--clasico" not in sys.argv and fluent_ui.enable()
+    """Pone el estilo de la aplicación. El diseño clásico se usa por defecto; Fluent Blue queda como opción
+    explícita. Devuelve (colores, hoja de estilo)."""
+    fluent = bool(cfg.get("fluent_ui", False)) and "--clasico" not in sys.argv and fluent_ui.enable()
     dark = True if fluent else theme.is_dark(app)
     qss = theme.build_qss(dark, fluent)
     if fluent:
