@@ -289,6 +289,13 @@ class MainWindow(QMainWindow):
         d.setFixedSize(28, 2)
         return d
 
+    @staticmethod
+    def _divider_v() -> QFrame:
+        d = QFrame()
+        d.setObjectName("divider")
+        d.setFixedWidth(2)
+        return d
+
     def _nav(self, text: str, slot, icon_name: str) -> QPushButton:
         b = fluent_ui.button(text, "ghost", icon=icon_name)
         b.setObjectName("nav")
@@ -418,7 +425,7 @@ class MainWindow(QMainWindow):
         return bar
 
     def _build_ui_new(self) -> None:
-        self.setMinimumSize(1240, 700)  # con la barra lateral y el panel derecho, el centro necesita este ancho
+        self.setMinimumSize(1240, 700)
         central = glass.Backdrop()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -434,17 +441,16 @@ class MainWindow(QMainWindow):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(0)
         root.addWidget(body, 1)
-        bl.addWidget(self._rail())
 
         center = QWidget()
         cl = QVBoxLayout(center)
         cl.setContentsMargins(18, 16, 18, 16)
-        cl.setSpacing(12)
+        cl.setSpacing(14)
         bl.addWidget(center, 1)
 
-        # Vista previa y En vivo, lado a lado y más grandes; los controles de transición quedan debajo
+        # Vista previa | transición y overlays | En vivo, como en la distribución anterior
         top = QHBoxLayout()
-        top.setSpacing(18)
+        top.setSpacing(14)
         self.preview_video = NativeVideo()
         self.program_video = NativeVideo()
         self.preview_title = QLabel("VISTA PREVIA")
@@ -452,20 +458,34 @@ class MainWindow(QMainWindow):
         self.preview_player = PlayerBar(self.colors)
         self.program_player = PlayerBar(self.colors)
         top.addLayout(self._panel(self.preview_title, self.preview_video, "preview", self.preview_player), 1)
+        trans = glass.GlassFrame()
+        trans.setFixedWidth(150)
+        tl = self._transition_column()
+        tl.setContentsMargins(10, 12, 10, 12)
+        trans.setLayout(tl)
+        top.addWidget(trans)
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
-        cl.addLayout(top, 1)
-        cl.addWidget(self._transition_bar())
+        cl.addLayout(top, 3)
 
+        # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
         inputs = glass.GlassFrame()
         il = QVBoxLayout(inputs)
-        il.setContentsMargins(14, 10, 14, 10)
-        il.setSpacing(6)
+        il.setContentsMargins(14, 12, 14, 10)
+        il.setSpacing(8)
+        mid = QHBoxLayout()
+        mid.setSpacing(14)
+        scenes = self._scene_panel()
+        scenes.setFixedWidth(190)
+        mid.addWidget(scenes)
+        mid.addWidget(self._divider_v())
+        right = QVBoxLayout()
+        right.setSpacing(6)
         head = QHBoxLayout()
         self.inputs_title = self._label("Inputs", "panelTitle")
         head.addWidget(self.inputs_title)
         head.addStretch(1)
         head.addWidget(self._label("Clic: vista previa · Espacio: transición · Enter: corte · 1 a 9: elegir", "sub"))
-        il.addLayout(head)
+        right.addLayout(head)
         self.tiles_row = QGridLayout()
         self.tiles_row.setContentsMargins(2, 2, 2, 2)
         self.tiles_row.setSpacing(8)
@@ -477,13 +497,22 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setMinimumHeight(120)  # si la ventana es baja, los inputs se achican (con barra de desplazamiento) y el video no
-        scroll.setMaximumHeight(226)
-        scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        il.addWidget(scroll)
-        cl.addWidget(inputs)
-        cl.setStretchFactor(top, 3)
-        cl.setStretchFactor(inputs, 1)
+        scroll.setMinimumHeight(226)
+        right.addWidget(scroll, 1)
+        mid.addLayout(right, 1)
+        il.addLayout(mid, 1)
+        acts = QHBoxLayout()
+        acts.setSpacing(4)
+        self.add_btn = self._nav("Agregar input", self.on_add_input, "plus")
+        acts.addWidget(self.add_btn)
+        acts.addWidget(self._nav("Multiview", self.open_multiview, "layout"))
+        tools_btn = self._nav("Herramientas", lambda *_: None, "wand")
+        tools_btn.setMenu(self._tools_menu())
+        acts.addWidget(tools_btn)
+        acts.addStretch(1)
+        acts.addWidget(self._nav("Configuración", self.on_settings, "settings"))
+        il.addLayout(acts)
+        cl.addWidget(inputs, 2)
 
         bl.addWidget(self._mixer_panel())
         self._shortcuts_setup()
