@@ -37,9 +37,9 @@ def correr(seg, mover=False):
 
 
 correr(4.0)  # arranque del motor
-print("CPU en reposo: %.1f %%" % correr(8.0))
-print("CPU con el cursor moviendose: %.1f %%" % correr(8.0, True))
+print("CPU en reposo: %.1f %%" % correr(8.0), flush=True)
+print("CPU con el cursor moviendose: %.1f %%" % correr(8.0, True), flush=True)
 for lb in win.findChildren(QLabel):
     if "FPS" in lb.text():
-        print("indicador de la app:", lb.text())
+        print("indicador de la app:", lb.text(), flush=True)
 os._exit(0)
