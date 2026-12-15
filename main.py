@@ -185,10 +185,10 @@ class MainWindow(QMainWindow):
         return bar
 
     def _build_ui(self) -> None:
-        self._build_menus()
         if fluent_ui.on():
-            self._build_ui_new()
+            self._build_ui_new()  # sin menú File/Edit/View: todo está en Herramientas, Configuración y Multiview
             return
+        self._build_menus()
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -425,7 +425,7 @@ class MainWindow(QMainWindow):
         return bar
 
     def _build_ui_new(self) -> None:
-        self.setMinimumSize(1240, 700)
+        self.setMinimumSize(1100, 600)  # el diseño se adapta a ventanas bajas: el mínimo real lo marca el contenido
         central = glass.Backdrop()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -497,7 +497,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setMinimumHeight(226)
+        scroll.setMinimumHeight(130)
         right.addWidget(scroll, 1)
         mid.addLayout(right, 1)
         il.addLayout(mid, 1)
