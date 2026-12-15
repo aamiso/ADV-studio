@@ -118,6 +118,11 @@ def run() -> int:
                 theme_acts["light"].setEnabled(k == "old")  # el diseño nuevo solo existe en oscuro
             a.triggered.connect(pick)
         theme_acts["light"].setEnabled(version == "old")
+        menu.addSeparator()
+        bench_act = menu.addAction("Registrar rendimiento (CSV)")
+        bench_act.setCheckable(True)
+        bench_act.setChecked(bool(config.load()[0].get("bench")))
+        bench_act.triggered.connect(lambda on: save_choice("bench", bool(on)))
         gear.setMenu(menu)
 
         def launch(_=False, folder=folder):

@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
                                QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
+import bench  # noqa: E402
 import config  # noqa: E402
 import fluent_ui  # noqa: E402
 import glass  # noqa: E402
@@ -131,6 +132,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(860, 600)
         self._build_ui()
 
+        self.bench = None  # medición de rendimiento: solo existe si se activa (bench.py)
         self._sampler = sysmon.Sampler()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -860,6 +862,13 @@ class MainWindow(QMainWindow):
         self.info.setText(f"{e.W}×{e.H} · {e.fps} fps")
         self.flash("Listo")
         self.timer.start(100)
+        if bench.enabled(self.cfg):
+            try:
+                self.bench = bench.Bench(self, APP_DIR / "mediciones")
+                self.bench.start()
+            except Exception:
+                log.exception("No se pudo iniciar la medición de rendimiento")
+                self.bench = None
 
     def _fill_effect_menu(self) -> None:
         self.effect_menu.clear()
@@ -1387,6 +1396,14 @@ class MainWindow(QMainWindow):
         self.status.setText(("Error: " if error else "") + text)
 
     def _tick(self) -> None:
+        if self.bench is None:
+            self._tick_body()
+            return
+        t0 = time.perf_counter()
+        self._tick_body()
+        self.bench.note_tick(time.perf_counter() - t0)
+
+    def _tick_body(self) -> None:
         self.engine.poll_levels()
         self.engine.poll_overlays()
         self.engine.poll_subs()
@@ -1438,6 +1455,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.timer.stop()
+        if self.bench is not None:
+            self.bench.stop()
         self.tools.voice.stop()
         for w in (getattr(self, "mv", None), getattr(self, "clean", None)):
             if w is not None:

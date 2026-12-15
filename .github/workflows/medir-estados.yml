@@ -36,9 +36,16 @@ jobs:
       - name: CPU despues (iteracion 3)
         run: |
           for i in 1 2; do timeout 120 python despues/tools/medir_cpu.py despues 2>&1 | tee -a cpu_despues.txt || true; done
+      - name: Medicion interna (bench.py) con el motor real
+        run: |
+          ADV_BENCH=1 ADV_BENCH_LABEL=ci timeout 150 python despues/tools/medir_cpu.py despues 2>&1 | tee bench_log.txt || true
+          ls -la despues/mediciones || true
+
       - name: Guardar en la rama capturas-estados
         run: |
-          mkdir ../c && cp e_*.png cpu_*.txt ../c/ 2>/dev/null || true
+          mkdir ../c && cp e_*.png cpu_*.txt bench_log.txt ../c/ 2>/dev/null || true
+          cp despues/mediciones/* ../c/ 2>/dev/null || true
+          cp despues/log.txt ../c/despues_log.txt 2>/dev/null || true
           cd ../c && git init -q && git checkout -q -b capturas-estados
           git config user.email "actions@github.com" && git config user.name "actions"
           git add . && git commit -qm "estados" 
