@@ -17,7 +17,7 @@ from PySide6.QtGui import (QBrush, QColor, QCursor, QImage, QLinearGradient, QPa
 from PySide6.QtWidgets import QApplication, QFrame, QWidget
 
 RADIUS = 10.0
-GLOW_RADIUS = 260.0
+GLOW_RADIUS = 190.0
 _TINT = {"ref": QColor(236, 236, 238), "onair": QColor(255, 77, 94), "live": QColor(236, 236, 238)}
 
 
@@ -107,7 +107,7 @@ class GlassFrame(QFrame):
         target = 1.0 if inside else 0.0
         if self.hover == 0.0 and not inside:
             return  # nada que hacer: sin repintar
-        new = self.hover + max(-0.16, min(0.16, target - self.hover))  # unos 250 ms de subida o bajada
+        new = self.hover + max(-0.24, min(0.24, target - self.hover))  # unos 250 ms de subida o bajada
         changed = new != self.hover
         if inside:
             goal = QPointF(loc)
@@ -115,7 +115,7 @@ class GlassFrame(QFrame):
                 self.pos_ = goal
             elif moved:
                 d = goal - self.pos_
-                self.pos_ = self.pos_ + d * 0.35  # el reflejo sigue al cursor con retraso suave
+                self.pos_ = self.pos_ + d * 0.55  # el reflejo sigue al cursor con retraso suave
                 changed = changed or abs(d.x()) + abs(d.y()) > 0.5
         self.hover = new
         if changed:
@@ -141,17 +141,17 @@ class GlassFrame(QFrame):
         p.fillRect(QRectF(0, max(0.0, h - 26), w, 26), depth)
         if hv > 0.0:
             glow = QRadialGradient(self.pos_, GLOW_RADIUS)
-            glow.setColorAt(0.0, QColor(255, 255, 255, int(30 * hv)))
+            glow.setColorAt(0.0, QColor(255, 255, 255, int(9 * hv)))
             glow.setColorAt(1.0, QColor(255, 255, 255, 0))
             p.fillRect(self.rect(), glow)
         p.setClipping(False)
-        base = QColor(255, 255, 255, 30 + int(34 * hv))
+        base = QColor(255, 255, 255, 30 + int(16 * hv))
         if self.tint is not None:
-            base = QColor(self.tint.red(), self.tint.green(), self.tint.blue(), 90 + int(40 * hv))
+            base = QColor(self.tint.red(), self.tint.green(), self.tint.blue(), 90 + int(20 * hv))
         pen_brush = QBrush(base)
         if hv > 0.0 and self.tint is None:  # el borde brilla más cerca del cursor
             bg = QRadialGradient(self.pos_, GLOW_RADIUS * 0.8)
-            bg.setColorAt(0.0, QColor(255, 255, 255, 30 + int(110 * hv)))
+            bg.setColorAt(0.0, QColor(255, 255, 255, 30 + int(40 * hv)))
             bg.setColorAt(1.0, base)
             pen_brush = QBrush(bg)
         p.setPen(QPen(pen_brush, 1.2))
@@ -163,7 +163,7 @@ class GlassFrame(QFrame):
             p.drawPath(path)
             top = QLinearGradient(0, 0, w, 0)  # filo de luz en el borde superior
             top.setColorAt(0.0, QColor(255, 255, 255, 0))
-            top.setColorAt(0.5, QColor(255, 255, 255, 60 + int(50 * hv)))
+            top.setColorAt(0.5, QColor(255, 255, 255, 60 + int(16 * hv)))
             top.setColorAt(1.0, QColor(255, 255, 255, 0))
             p.setPen(QPen(QBrush(top), 1.0))
             m = self.radius
