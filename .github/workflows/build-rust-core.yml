@@ -1,0 +1,54 @@
+name: Build ADV Core (Rust)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "native/adv_core/**"
+      - ".github/workflows/build-rust-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build and test Rust extension (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Maturin
+        run: python -m pip install --upgrade pip maturin
+
+      - name: Build ADV Core wheel
+        working-directory: native/adv_core
+        run: maturin build --release --out ../../target/wheels
+
+      - name: Install built wheel
+        shell: pwsh
+        run: |
+          $wheel = Get-ChildItem "target/wheels/*.whl" | Select-Object -First 1
+          if (-not $wheel) { throw "No wheel was produced." }
+          python -m pip install --force-reinstall $wheel.FullName
+
+      - name: Test Python import
+        run: |
+          python -c "import adv_core; assert adv_core.health_check(); print('ADV Core', adv_core.engine_version(), 'loaded successfully')"
+
+      - name: Upload compiled wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: adv-core-windows-x64-py312
+          path: target/wheels/*.whl
+          if-no-files-found: error

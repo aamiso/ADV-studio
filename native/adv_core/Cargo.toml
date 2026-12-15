@@ -1,0 +1,13 @@
+[package]
+name = "adv-core"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust core for ADV Studio"
+license = "MIT"
+
+[lib]
+name = "adv_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py312"] }
