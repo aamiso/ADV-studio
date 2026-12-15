@@ -1,0 +1,14 @@
+2026-12-15 14:01:46,687  INFO  adv.engine  Iniciando libobs (1280x720 a 30 fps)
+2026-12-15 14:01:46,815  WARNING  adv.engine  Módulos que no cargaron: [('aja', 'obs_module_load() returned false'), ('obs-nvenc', 'obs_module_load() returned false')]
+2026-12-15 14:01:46,816  INFO  adv.engine  libobs versión 33.0.0
+2026-12-15 14:01:46,821  INFO  adv.engine  Inputs disponibles: ['audio_line', 'color_source', 'color_source_v2', 'color_source_v3', 'dshow_input', 'ffmpeg_source', 'game_capture', 'image_source', 'monitor_capture', 'slideshow', 'slideshow_v2', 'text_ft2_source', 'text_ft2_source_v2', 'text_gdiplus', 'text_gdiplus_v2', 'text_gdiplus_v3', 'wasapi_input_capture', 'wasapi_output_capture', 'wasapi_process_output_capture', 'window_capture']
+2026-12-15 14:01:46,821  INFO  adv.engine  Transiciones disponibles: ['cut_transition', 'fade_to_color_transition', 'fade_transition', 'obs_stinger_transition', 'slide_transition', 'swipe_transition', 'wipe_transition']
+2026-12-15 14:01:46,821  INFO  adv.engine  Salidas disponibles: ['ffmpeg_hls_muxer', 'ffmpeg_mpegts_muxer', 'ffmpeg_muxer', 'ffmpeg_output', 'flv_output', 'mov_output', 'mp4_output', 'null_output', 'replay_buffer', 'rtmp_output', 'whip_output', 'whip_output_audio', 'whip_output_video']
+2026-12-15 14:01:46,821  INFO  adv.engine  Encoders disponibles: ['ffmpeg_aac', 'ffmpeg_svt_av1', 'ffmpeg_aom_av1', 'ffmpeg_opus', 'ffmpeg_pcm_s16le', 'ffmpeg_pcm_s24le', 'ffmpeg_pcm_f32le', 'ffmpeg_alac', 'ffmpeg_flac', 'obs_x264']
+2026-12-15 14:01:46,826  INFO  adv.engine  Tipos de input extra: 5
+2026-12-15 14:01:46,852  INFO  adv.engine  Escena creada: Escena 1
+2026-12-15 14:01:47,026  INFO  adv.bench  Medición de rendimiento activa: D:\a\ADV-studio\ADV-studio\despues\mediciones\rendimiento_20261215_140146_ci.csv
+2026-12-15 14:01:47,026  INFO  adv  AUDIO master: 8 llamadas, -100.0 dB
+2026-12-15 14:01:52,434  INFO  adv  AUDIO master: 241 llamadas, -100.0 dB
+2026-12-15 14:01:57,916  INFO  adv  AUDIO master: 477 llamadas, -100.0 dB
+2026-12-15 14:02:03,378  INFO  adv  AUDIO master: 712 llamadas, -100.0 dB

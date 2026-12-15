@@ -1,0 +1,216 @@
+info: CPU Name: AMD EPYC 9V45 96-Core Processor                
+info: CPU Speed: 2596MHz
+info: Physical Cores: 2, Logical Cores: 4
+info: Physical Memory: 16378MB Total, 13603MB Free
+info: Windows Version: 10.0 Build 26100 (release: 24H2; revision: 33828; 64-bit)
+info: Running as administrator: true
+info: Windows 10/11 Gaming Features:
+info: 	Game Mode: Probably On (no reg key set)
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) created
+info: ---------------------------------
+info: Initializing D3D11...
+info: Available Video Adapters: 
+info: Loading up D3D11 on adapter Microsoft Basic Render Driver (0)
+info: D3D11 loaded successfully, feature level used: b000
+info: DXGI increase maximum frame latency success
+debug: set_priority: SetGPUThreadPriority failed
+info: D3D11 GPU priority setup failed (not admin?)
+info: ---------------------------------
+info: video settings reset:
+	base resolution:   1280x720
+	output resolution: 1280x720
+	downscale filter:  Bicubic
+	fps:               30/1
+	format:            NV12
+	YUV mode:          Rec. 709/Partial
+info: NV12 texture support not available
+info: P010 texture support not available
+info: ---------------------------------
+info: audio settings reset:
+	samples per sec: 44100
+	speakers:        2
+	max buffering:   1044 milliseconds
+	buffering type:  dynamically increasing
+debug: ---------------------------------
+debug: Loading module: aja.dll
+warning: No AJA devices found, skipping loading AJA plugin
+warning: Failed to initialize module 'aja.dll'
+debug: ---------------------------------
+debug: Loading module: coreaudio-encoder.dll
+warning: [CoreAudio encoder]: CoreAudio AAC encoder not installed on the system or couldn't be loaded
+debug: ---------------------------------
+debug: Loading module: image-source.dll
+debug: ---------------------------------
+debug: Loading module: obs-ffmpeg.dll
+debug: amf_load: No AMF library
+debug: ---------------------------------
+debug: Loading module: obs-filters.dll
+debug: ---------------------------------
+debug: Loading module: obs-nvenc.dll
+info: LoadLibrary failed for 'nvEncodeAPI64.dll': The specified module could not be found.
+ (126)
+info: NVENC not supported
+warning: Failed to initialize module 'obs-nvenc.dll'
+debug: ---------------------------------
+debug: Loading module: obs-outputs.dll
+debug: ---------------------------------
+debug: Loading module: obs-qsv11.dll
+debug: ---------------------------------
+debug: Loading module: obs-text.dll
+debug: ---------------------------------
+debug: Loading module: obs-transitions.dll
+debug: ---------------------------------
+debug: Loading module: obs-webrtc.dll
+debug: ---------------------------------
+debug: Loading module: obs-x264.dll
+debug: ---------------------------------
+debug: Loading module: rtmp-services.dll
+debug: ---------------------------------
+debug: Loading module: text-freetype2.dll
+debug: ---------------------------------
+debug: Loading module: vlc-video.dll
+info: [vlc-video]: Couldn't find VLC installation, VLC video source disabled
+debug: ---------------------------------
+debug: Loading module: win-capture.dll
+warning: update_hook_file: source graphics-hook64.dll missing
+warning: update_hook_file: source graphics-hook32.dll missing
+debug: ---------------------------------
+debug: Loading module: win-dshow.dll
+debug: ---------------------------------
+debug: Loading module: win-wasapi.dll
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'marco de edicion' (scene) created
+debug: source 'marco 0' (color_source_v3) created
+debug: source 'marco 1' (color_source_v3) created
+debug: source 'marco 2' (color_source_v3) created
+debug: source 'marco 3' (color_source_v3) created
+debug: source 'marco 4' (color_source_v3) created
+debug: source 'marco 5' (color_source_v3) created
+debug: source 'marco 6' (color_source_v3) created
+debug: source 'marco 7' (color_source_v3) created
+debug: source 'marco 8' (color_source_v3) created
+debug: source 'marco 9' (color_source_v3) created
+debug: source 'marco 10' (color_source_v3) created
+debug: source 'marco 11' (color_source_v3) created
+debug: source 'marco 12' (color_source_v3) created
+debug: source 'marco 13' (color_source_v3) created
+debug: source 'marco 14' (color_source_v3) created
+debug: source 'marco 15' (color_source_v3) created
+debug: source 'marco 16' (color_source_v3) created
+debug: source 'marco 17' (color_source_v3) created
+debug: source 'marco 18' (color_source_v3) created
+debug: source 'marco 19' (color_source_v3) created
+debug: source 'transicion fade' (fade_transition) created
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'composicion 1' (scene) created
+CPU en reposo: 15.2 %
+CPU con el cursor moviendose: 23.6 %
+indicador de la app: FPS 30   Render 1 ms   CPU app 4 % · total 10 %   RAM 16 %
+info: CPU Name: AMD EPYC 9V45 96-Core Processor                
+info: CPU Speed: 2596MHz
+info: Physical Cores: 2, Logical Cores: 4
+info: Physical Memory: 16378MB Total, 13630MB Free
+info: Windows Version: 10.0 Build 26100 (release: 24H2; revision: 33828; 64-bit)
+info: Running as administrator: true
+info: Windows 10/11 Gaming Features:
+info: 	Game Mode: Probably On (no reg key set)
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) created
+info: ---------------------------------
+info: Initializing D3D11...
+info: Available Video Adapters: 
+info: Loading up D3D11 on adapter Microsoft Basic Render Driver (0)
+info: D3D11 loaded successfully, feature level used: b000
+info: DXGI increase maximum frame latency success
+debug: set_priority: SetGPUThreadPriority failed
+info: D3D11 GPU priority setup failed (not admin?)
+info: ---------------------------------
+info: video settings reset:
+	base resolution:   1280x720
+	output resolution: 1280x720
+	downscale filter:  Bicubic
+	fps:               30/1
+	format:            NV12
+	YUV mode:          Rec. 709/Partial
+info: NV12 texture support not available
+info: P010 texture support not available
+info: ---------------------------------
+info: audio settings reset:
+	samples per sec: 44100
+	speakers:        2
+	max buffering:   1044 milliseconds
+	buffering type:  dynamically increasing
+debug: ---------------------------------
+debug: Loading module: aja.dll
+warning: No AJA devices found, skipping loading AJA plugin
+warning: Failed to initialize module 'aja.dll'
+debug: ---------------------------------
+debug: Loading module: coreaudio-encoder.dll
+warning: [CoreAudio encoder]: CoreAudio AAC encoder not installed on the system or couldn't be loaded
+debug: ---------------------------------
+debug: Loading module: image-source.dll
+debug: ---------------------------------
+debug: Loading module: obs-ffmpeg.dll
+debug: amf_load: No AMF library
+debug: ---------------------------------
+debug: Loading module: obs-filters.dll
+debug: ---------------------------------
+debug: Loading module: obs-nvenc.dll
+info: LoadLibrary failed for 'nvEncodeAPI64.dll': The specified module could not be found.
+ (126)
+info: NVENC not supported
+warning: Failed to initialize module 'obs-nvenc.dll'
+debug: ---------------------------------
+debug: Loading module: obs-outputs.dll
+debug: ---------------------------------
+debug: Loading module: obs-qsv11.dll
+debug: ---------------------------------
+debug: Loading module: obs-text.dll
+debug: ---------------------------------
+debug: Loading module: obs-transitions.dll
+debug: ---------------------------------
+debug: Loading module: obs-webrtc.dll
+debug: ---------------------------------
+debug: Loading module: obs-x264.dll
+debug: ---------------------------------
+debug: Loading module: rtmp-services.dll
+debug: ---------------------------------
+debug: Loading module: text-freetype2.dll
+debug: ---------------------------------
+debug: Loading module: vlc-video.dll
+info: [vlc-video]: Couldn't find VLC installation, VLC video source disabled
+debug: ---------------------------------
+debug: Loading module: win-capture.dll
+warning: update_hook_file: source graphics-hook64.dll missing
+warning: update_hook_file: source graphics-hook32.dll missing
+debug: ---------------------------------
+debug: Loading module: win-dshow.dll
+debug: ---------------------------------
+debug: Loading module: win-wasapi.dll
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'marco de edicion' (scene) created
+debug: source 'marco 0' (color_source_v3) created
+debug: source 'marco 1' (color_source_v3) created
+debug: source 'marco 2' (color_source_v3) created
+debug: source 'marco 3' (color_source_v3) created
+debug: source 'marco 4' (color_source_v3) created
+debug: source 'marco 5' (color_source_v3) created
+debug: source 'marco 6' (color_source_v3) created
+debug: source 'marco 7' (color_source_v3) created
+debug: source 'marco 8' (color_source_v3) created
+debug: source 'marco 9' (color_source_v3) created
+debug: source 'marco 10' (color_source_v3) created
+debug: source 'marco 11' (color_source_v3) created
+debug: source 'marco 12' (color_source_v3) created
+debug: source 'marco 13' (color_source_v3) created
+debug: source 'marco 14' (color_source_v3) created
+debug: source 'marco 15' (color_source_v3) created
+debug: source 'marco 16' (color_source_v3) created
+debug: source 'marco 17' (color_source_v3) created
+debug: source 'marco 18' (color_source_v3) created
+debug: source 'marco 19' (color_source_v3) created
+debug: source 'transicion fade' (fade_transition) created
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'composicion 1' (scene) created
+CPU en reposo: 19.3 %
+CPU con el cursor moviendose: 26.9 %
+indicador de la app: FPS 30   Render 0 ms   CPU app 6 % · total 10 %   RAM 16 %
