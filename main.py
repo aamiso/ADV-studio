@@ -463,9 +463,9 @@ class MainWindow(QMainWindow):
         tl = self._transition_column()
         tl.setContentsMargins(10, 8, 10, 8)
         trans.setLayout(tl)
-        top.addWidget(trans)
+        top.addWidget(trans, 0, Qt.AlignVCenter)  # la columna mide lo que su contenido; no se estira con el video
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
-        cl.addLayout(top, 3)
+        cl.addLayout(top, 1)
 
         # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
         inputs = glass.GlassFrame()
@@ -512,7 +512,7 @@ class MainWindow(QMainWindow):
         acts.addStretch(1)
         acts.addWidget(self._nav("Configuración", self.on_settings, "settings"))
         il.addLayout(acts)
-        cl.addWidget(inputs, 2)
+        cl.addWidget(inputs, 3)  # el espacio que sobra es para escenas e inputs
 
         bl.addWidget(self._mixer_panel())
         self._shortcuts_setup()
@@ -727,7 +727,8 @@ class MainWindow(QMainWindow):
         col = QVBoxLayout()
         small = fluent_ui.on()  # en el diseño nuevo la columna es compacta: así sobra espacio para video y escenas
         col.setSpacing(5 if small else 8)
-        col.addStretch(1)
+        if not small:
+            col.addStretch(1)
 
         cut = QPushButton("Corte")
         cut.setObjectName("transition")
@@ -796,7 +797,8 @@ class MainWindow(QMainWindow):
         self.duration.setToolTip("Duración de la transición")
         col.addSpacing(2 if small else 10)
         col.addWidget(self.duration)
-        col.addStretch(1)
+        if not small:
+            col.addStretch(1)
         return col
 
     # ==================================================================
