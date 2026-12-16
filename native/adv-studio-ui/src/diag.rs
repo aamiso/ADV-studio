@@ -15,6 +15,7 @@ pub fn click(hwnd: isize, x: i32, y: i32, right: bool) {
         let mut p = POINT { x, y };
         ClientToScreen(hwnd as HWND, &mut p);
         SetCursorPos(p.x, p.y);
+        std::thread::sleep(std::time::Duration::from_millis(150)); // un raton real mueve antes de pulsar; sin esto Slint usa la posicion vieja
         let (down, up) = if right { (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) } else { (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) };
         for flags in [down, up] {
             let mut i: INPUT = std::mem::zeroed();
