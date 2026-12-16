@@ -59,7 +59,8 @@ fn escenas_inputs_y_transiciones_con_libobs_real() {
     e.scene_set_locked(s, e1, true).unwrap();
     let order: Vec<u32> = e.model().scene(s).unwrap().entries.iter().map(|x| x.eid).collect();
     assert_eq!(order, vec![e1, e3, e2]);
-    assert!(e.remove_input(img).is_ok()); // ni en vivo ni en previa
+    assert!(e.remove_input(img).is_err(), "img esta en la escena en vivo");
+    assert!(e.remove_input(color).is_ok()); // su escena propia no esta en vivo ni en previa
     assert_eq!(e.model().scene(s).unwrap().entries.len(), 2);
     assert!(e.scene_add(s, txt).is_ok());
 
