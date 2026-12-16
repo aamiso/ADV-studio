@@ -1,0 +1,41 @@
+name: Prueba libobs + Slint
+on:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: ["native/spike_obs_slint/**", ".github/workflows/spike-obs-slint.yml"]
+  workflow_dispatch:
+jobs:
+  spike:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: native/spike_obs_slint }
+      - name: Compilar
+        working-directory: native/spike_obs_slint
+        run: cargo build --release
+      - name: Bajar libobs (rueda de pylibobs)
+        shell: pwsh
+        run: |
+          pip download pylibobs==33.0.0.2 --no-deps -d whl
+          Expand-Archive (Get-ChildItem whl/*.whl | Select -First 1).FullName -DestinationPath obsx -Force
+      - name: Ejecutar y capturar
+        shell: pwsh
+        run: |
+          pip install pillow
+          $env:OBS_BIN = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
+          New-Item -ItemType Directory out -Force | Out-Null
+          $p = Start-Process native/spike_obs_slint/target/release/spike-obs-slint.exe -ArgumentList "--auto" -RedirectStandardOutput out/salida.txt -RedirectStandardError out/error.txt -PassThru
+          Start-Sleep 2
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/antes_resize.png')"
+          Start-Sleep 2.5
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/despues_resize.png')"
+          $p.WaitForExit(15000) | Out-Null
+          Get-Content out/salida.txt, out/error.txt
+          "exit code: $($p.ExitCode)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: prueba-libobs-slint, path: out/ }
