@@ -30,6 +30,7 @@ component Panel inherits Glass {
     in property <string> title;
     in property <string> empty;
     in property <bool> native-video: false;
+    callback pressed(int); // 1 = izquierdo, 2 = derecho, 0 = otro
     // Hueco donde la capa nativa pone el Display de libobs (px logicos de la ventana)
     out property <length> vx: video.absolute-position.x;
     out property <length> vy: video.absolute-position.y;
@@ -42,6 +43,14 @@ component Panel inherits Glass {
         video := Rectangle {
             vertical-stretch: 1;
             background: #05060a; border-radius: 10px;
+            // El Display nativo es transparente al raton: los clics llegan aqui
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) {
+                        root.pressed(e.button == PointerEventButton.left ? 1 : (e.button == PointerEventButton.right ? 2 : 0));
+                    }
+                }
+            }
             Text { visible: !root.native-video; text: root.empty; color: #6c7384; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
         }
     }
@@ -58,6 +67,16 @@ export component MainWindow inherits Window {
     in property <bool> engine-ok;
     in property <string> app-version;
     in property <bool> video-active;
+    callback video-pressed(string, int);
+    callback geometry-changed();
+    changed pv-x => { root.geometry-changed(); }
+    changed pv-y => { root.geometry-changed(); }
+    changed pv-w => { root.geometry-changed(); }
+    changed pv-h => { root.geometry-changed(); }
+    changed pg-x => { root.geometry-changed(); }
+    changed pg-y => { root.geometry-changed(); }
+    changed pg-w => { root.geometry-changed(); }
+    changed pg-h => { root.geometry-changed(); }
     out property <length> pv-x: preview.vx;
     out property <length> pv-y: preview.vy;
     out property <length> pv-w: preview.vw;
@@ -99,7 +118,7 @@ export component MainWindow inherits Window {
                 padding: 16px; padding-left: 18px; padding-right: 18px; spacing: 14px; horizontal-stretch: 1;
                 HorizontalLayout {
                     spacing: 14px; vertical-stretch: 1; min-height: 230px;
-                    preview := Panel { title: "VISTA PREVIA"; native-video: root.video-active; empty: "Sin video: el motor no esta activo"; }
+                    preview := Panel { pressed(b) => { root.video-pressed("preview", b); } title: "VISTA PREVIA"; native-video: root.video-active; empty: "Sin video: el motor no esta activo"; }
                     Glass {
                         width: 120px; height: 150px; y: 0;
                         VerticalLayout { padding: 10px; spacing: 8px; alignment: center;
@@ -108,7 +127,7 @@ export component MainWindow inherits Window {
                             Btn { text: "Fundido"; }
                         }
                     }
-                    program := Panel { title: "EN VIVO"; native-video: root.video-active; empty: "Sin video: el motor no esta activo"; }
+                    program := Panel { pressed(b) => { root.video-pressed("program", b); } title: "EN VIVO"; native-video: root.video-active; empty: "Sin video: el motor no esta activo"; }
                 }
                 // Seccion Inputs alta, con las escenas dentro
                 Glass {

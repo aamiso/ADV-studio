@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-pub use obs_ffi::Display;
+pub use obs_ffi::{Display, Stats};
 use obs_ffi::{Obs, VideoSettings};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -52,6 +52,10 @@ impl Engine {
 
     pub fn status(&self) -> &EngineStatus {
         &self.status
+    }
+
+    pub fn stats(&self) -> Option<Stats> {
+        self.obs.as_ref().map(|o| o.stats())
     }
 
     pub fn create_display(&self, handle: usize, width: u32, height: u32) -> Result<Display, String> {

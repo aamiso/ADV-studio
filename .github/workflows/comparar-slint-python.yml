@@ -1,0 +1,57 @@
+name: Comparar rendimiento Slint vs Python
+on:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: [".github/workflows/comparar-slint-python.yml", "tools/medir_proceso.py", "tools/reposo_python.py", "tools/comparar_rendimiento.py", "native/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  comparar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: native }
+      - run: pip install -r requirements.txt psutil
+      - name: Compilar version Slint
+        working-directory: native
+        run: cargo build --release -p adv-studio-ui
+      - name: Preparar libobs (la misma rueda que usa Python)
+        shell: pwsh
+        run: |
+          pip download pylibobs==33.0.0.2 --no-deps -d whl
+          Expand-Archive (Get-ChildItem whl/*.whl | Select -First 1).FullName -DestinationPath obsx -Force
+      - name: Medir (3 rondas alternadas, 40 s cada una, descartando los primeros 15 s)
+        shell: pwsh
+        run: |
+          $env:OBS_BIN = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
+          $env:ADV_BENCH = "1"
+          New-Item -ItemType Directory out -Force | Out-Null
+          foreach ($i in 1..3) {
+            $p = Start-Process native/target/release/adv-studio-ui.exe -ArgumentList "--bench","40" -RedirectStandardOutput out/rust_$i.txt -RedirectStandardError out/rust_err_$i.txt -PassThru
+            python tools/medir_proceso.py $p.Id 40 15 slint out/slint_$i.json
+            $p.WaitForExit(15000) | Out-Null; if (-not $p.HasExited) { $p.Kill() }
+            Start-Sleep 3
+            $p = Start-Process python -ArgumentList "tools/reposo_python.py",".","42" -RedirectStandardOutput out/py_$i.txt -RedirectStandardError out/py_err_$i.txt -PassThru
+            python tools/medir_proceso.py $p.Id 40 15 python out/python_$i.json
+            $p.WaitForExit(15000) | Out-Null; if (-not $p.HasExited) { $p.Kill() }
+            Start-Sleep 3
+          }
+          python tools/comparar_rendimiento.py out/slint_1.json out/slint_2.json out/slint_3.json out/python_1.json out/python_2.json out/python_3.json | Tee-Object out/tabla.txt
+          "--- FPS y tiempo de render de libobs (Slint, ronda 3) ---"
+          Select-String -Path out/rust_3.txt -Pattern "UI_BENCH t=(20|30|40) "
+          "--- FPS y tiempo de render de libobs (Python, bench.py) ---"
+          python tools/resumen_bench.py (Get-ChildItem mediciones/*.csv | Select -Last 1).FullName | Tee-Object out/fps_python.txt
+      - name: Guardar resultados en la rama mediciones-slint
+        if: always()
+        shell: bash
+        run: |
+          cp mediciones/* out/ 2>/dev/null || true
+          mkdir ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b mediciones-slint
+          git config user.email actions@github.com && git config user.name actions
+          git add . && git commit -qm mediciones
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" mediciones-slint

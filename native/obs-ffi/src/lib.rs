@@ -1,7 +1,8 @@
 #![cfg_attr(not(windows), allow(dead_code))] // el codigo de pantallas es solo Windows
 //! Envoltorio minimo de libobs, cargado en tiempo de ejecucion (obs.dll no se enlaza al compilar).
 //! Solo expone lo que ya esta probado; cada etapa agrega lo que necesite.
-//! Pendiente (etapa siguiente): `obs_shutdown` seguro. Hoy no se llama; ver docs/MIGRACION_SLINT_RUST.md.
+//! Cierre: al soltarse la ultima copia de `Obs` se llama `obs_shutdown` y despues se descarga la libreria.
+//! Cada `Display` guarda una copia de `Obs`, asi que siempre se destruyen antes del cierre.
 
 use libloading::Library;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -62,12 +63,33 @@ struct Api {
     display_resize: unsafe extern "C" fn(*mut c_void, u32, u32),
     display_add_draw: unsafe extern "C" fn(*mut c_void, DrawFn, *mut c_void),
     render_main_texture: unsafe extern "C" fn(),
+    display_size: unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32),
+    shutdown: unsafe extern "C" fn(),
+    active_fps: unsafe extern "C" fn() -> f64,
+    average_frame_time_ns: unsafe extern "C" fn() -> u64,
+    total_frames: unsafe extern "C" fn() -> u32,
+    lagged_frames: unsafe extern "C" fn() -> u32,
 }
 
 struct Inner {
     api: Api,
     version: String,
     _lib: Library, // debe soltarse al final: las funciones de `api` viven en ella
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        unsafe { (self.api.shutdown)() } // despues se suelta `_lib`
+    }
+}
+
+/// Contadores del motor de video de libobs.
+#[derive(Clone, Copy, Debug)]
+pub struct Stats {
+    pub fps: f64,
+    pub render_ms: f64,
+    pub total_frames: u32,
+    pub lagged_frames: u32,
 }
 
 /// libobs iniciado. Clonar es barato; la libreria se descarga cuando se sueltan todas las copias.
@@ -105,6 +127,12 @@ impl Obs {
             display_resize: sym!("obs_display_resize"),
             display_add_draw: sym!("obs_display_add_draw_callback"),
             render_main_texture: sym!("obs_render_main_texture"),
+            display_size: sym!("obs_display_size"),
+            shutdown: sym!("obs_shutdown"),
+            active_fps: sym!("obs_get_active_fps"),
+            average_frame_time_ns: sym!("obs_get_average_frame_time_ns"),
+            total_frames: sym!("obs_get_total_frames"),
+            lagged_frames: sym!("obs_get_lagged_frames"),
         };
         let cstr = |s: &str| CString::new(s).map_err(|e| e.to_string());
         unsafe {
@@ -142,6 +170,11 @@ impl Obs {
 
     pub fn version(&self) -> &str {
         &self.0.version
+    }
+
+    pub fn stats(&self) -> Stats {
+        let a = &self.0.api;
+        unsafe { Stats { fps: (a.active_fps)(), render_ms: (a.average_frame_time_ns)() as f64 / 1e6, total_frames: (a.total_frames)(), lagged_frames: (a.lagged_frames)() } }
     }
 }
 
@@ -192,6 +225,13 @@ impl Display {
 
     pub fn resize(&self, width: u32, height: u32) {
         unsafe { (self.obs.0.api.display_resize)(self.ptr, width, height) }
+    }
+
+    /// Tamano real (px) que libobs tiene para esta pantalla.
+    pub fn size(&self) -> (u32, u32) {
+        let (mut w, mut h) = (0u32, 0u32);
+        unsafe { (self.obs.0.api.display_size)(self.ptr, &mut w, &mut h) };
+        (w, h)
     }
 
     /// Cuantas veces libobs dibujo esta pantalla (para comprobar que esta viva).

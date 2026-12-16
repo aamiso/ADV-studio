@@ -36,6 +36,11 @@ mod imp {
         pub fn draws(&self) -> [u32; 2] {
             [self.0[0].display.draws(), self.0[1].display.draws()]
         }
+
+        /// true si Windows Y libobs tienen exactamente la geometria pedida (verificacion, no suposicion).
+        pub fn matches(&self, rects: &Rects) -> bool {
+            self.0.iter().zip(rects).all(|(v, r)| v.window.actual_rect() == *r && v.display.size() == (r[2] as u32, r[3] as u32))
+        }
     }
 }
 
@@ -51,6 +56,9 @@ mod imp {
             Err("el video nativo solo esta implementado en Windows".into())
         }
         pub fn sync(&mut self, _: &Rects) {}
+        pub fn matches(&self, _: &Rects) -> bool {
+            false
+        }
         pub fn draws(&self) -> [u32; 2] {
             [0, 0]
         }

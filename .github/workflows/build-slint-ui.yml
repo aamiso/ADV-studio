@@ -16,38 +16,51 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: native }
-      - name: Pruebas
-        working-directory: native
-        run: cargo test --workspace --release
-      - name: Compilar
-        working-directory: native
-        run: cargo build --workspace --release
       - name: Bajar libobs (rueda de pylibobs)
         shell: pwsh
         run: |
           pip download pylibobs==33.0.0.2 --no-deps -d whl
           Expand-Archive (Get-ChildItem whl/*.whl | Select -First 1).FullName -DestinationPath obsx -Force
-      - name: Ejecutar con libobs real y capturar
+      - name: Pruebas (incluye iniciar y cerrar libobs 3 veces)
+        working-directory: native
+        shell: pwsh
+        run: |
+          $env:OBS_BIN = (Resolve-Path ../obsx/pylibobs/_libs/windows/x86_64).Path
+          cargo test --workspace --release -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "pruebas fallaron" }
+      - name: Compilar
+        working-directory: native
+        run: cargo build --workspace --release
+      - name: Diagnostico con libobs real (clics, tamano, cierre) a 100, 125 y 150 % de escala
         shell: pwsh
         run: |
           pip install pillow
           $env:OBS_BIN = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
           New-Item -ItemType Directory out -Force | Out-Null
-          $p = Start-Process native/target/release/adv-studio-ui.exe -ArgumentList "--auto-exit" -RedirectStandardOutput out/salida.txt -RedirectStandardError out/error.txt -PassThru
-          Start-Sleep 2
-          python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/antes_resize.png')"
-          Start-Sleep 2.5
-          python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/despues_resize.png')"
-          $p.WaitForExit(15000) | Out-Null
-          Get-Content out/salida.txt, out/error.txt
-          "exit code: $($p.ExitCode)"
-          if ($p.ExitCode -ne 0 -or -not (Select-String -Path out/salida.txt -Pattern "UI_REPORT draws=\[[1-9]")) { throw "la prueba con libobs fallo" }
+          $fallos = @()
+          foreach ($sf in "1", "1.25", "1.5") {
+            $env:SLINT_SCALE_FACTOR = $sf
+            $tag = "esc$sf"
+            $p = Start-Process native/target/release/adv-studio-ui.exe -ArgumentList "--auto-exit" -RedirectStandardOutput out/salida_$tag.txt -RedirectStandardError out/error_$tag.txt -PassThru
+            Start-Sleep 2.5
+            python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/antes_$tag.png')"
+            Start-Sleep 2.5
+            python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/despues_$tag.png')"
+            if (-not $p.WaitForExit(20000)) { $p.Kill(); $fallos += "$tag no termino" }
+            $o = Get-Content out/salida_$tag.txt -Raw
+            "=== escala $sf (codigo $($p.ExitCode)) ==="; $o; Get-Content out/error_$tag.txt -Raw
+            if ($p.ExitCode -ne 0) { $fallos += "$tag codigo $($p.ExitCode)" }
+            if ($o -notmatch "UI_REPORT draws=\[[1-9]\d*, [1-9]\d*\] geometry_ok=true") { $fallos += "$tag geometria/dibujo" }
+            if ($o -notmatch 'clicks=\["preview:1", "preview:2", "program:1"\]') { $fallos += "$tag clics" }
+            if ($o -notmatch "UI_SHUTDOWN_OK") { $fallos += "$tag cierre" }
+          }
+          if ($fallos) { throw ("FALLOS: " + ($fallos -join "; ")) }
       - uses: actions/upload-artifact@v4
         with:
           name: ADV-Studio-Slint-windows
           path: native/target/release/adv-studio-ui.exe
           if-no-files-found: error
-      - name: Guardar capturas en la rama capturas-slint
+      - name: Guardar capturas y salidas en la rama capturas-slint
         if: always()
         shell: bash
         run: |
