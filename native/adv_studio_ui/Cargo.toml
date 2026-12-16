@@ -1,0 +1,12 @@
+[package]
+name = "adv-studio-ui"
+version = "0.1.0"
+edition = "2021"
+description = "ADV Studio: interfaz Slint + nucleo Rust (migracion en curso, la app Python sigue siendo la oficial)"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+slint = "1.9"
+
+[build-dependencies]
+slint-build = "1.9"

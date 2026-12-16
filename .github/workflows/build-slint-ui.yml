@@ -1,0 +1,25 @@
+name: Slint + Rust (migracion)
+on:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: ["native/adv_studio_ui/**", ".github/workflows/build-slint-ui.yml"]
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: native/adv_studio_ui }
+      - name: Pruebas
+        working-directory: native/adv_studio_ui
+        run: cargo test --release
+      - name: Compilar
+        working-directory: native/adv_studio_ui
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ADV-Studio-Slint-windows
+          path: native/adv_studio_ui/target/release/adv-studio-ui.exe
+          if-no-files-found: error

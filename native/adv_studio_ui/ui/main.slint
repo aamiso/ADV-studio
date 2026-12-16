@@ -1,0 +1,133 @@
+// Distribucion de la version Python (main.py::_build_ui_new), sin funciones simuladas.
+// Colores: fondo oscuro comun + paneles translucidos. Slint no tiene desenfoque de fondo (blur):
+// el "vidrio" real se hara por etapas (ver docs/MIGRACION_SLINT_RUST.md).
+
+component Glass inherits Rectangle {
+    background: #ffffff14;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: #ffffff26;
+    clip: true;
+}
+
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: false; // sin accion conectada = apagado, no finge
+    height: 34px;
+    border-radius: 12px;
+    background: #ffffff10;
+    border-width: 1px;
+    border-color: #ffffff22;
+    opacity: root.enabled ? 1.0 : 0.55;
+    Text { text: root.text; color: #e8eaf0; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component Chip inherits Text {
+    color: #aab0bf; font-size: 12px; vertical-alignment: center;
+}
+
+component Panel inherits Glass {
+    in property <string> title;
+    in property <string> empty;
+    VerticalLayout {
+        padding: 12px; spacing: 8px;
+        Text { text: root.title; color: #aab0bf; font-size: 11px; font-weight: 700; }
+        // Aqui ira la superficie nativa de libobs (Display). Hoy: vacia a proposito.
+        Rectangle {
+            background: #05060a; border-radius: 10px;
+            Text { text: root.empty; color: #6c7384; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+}
+
+component MixerStrip inherits Rectangle {
+    in property <string> name;
+    height: 56px; border-radius: 12px; background: #ffffff0c;
+    Text { x: 12px; text: root.name; color: #e8eaf0; font-size: 12px; vertical-alignment: center; }
+}
+
+export component MainWindow inherits Window {
+    in property <string> engine-text;
+    in property <bool> engine-ok;
+    in property <string> app-version;
+    title: "ADV Studio (Slint + Rust, en construccion)";
+    min-width: 1100px;
+    min-height: 600px;
+    preferred-width: 1280px;
+    preferred-height: 720px;
+    background: #0d0f16;
+
+    VerticalLayout {
+        // Barra superior (56 px) + linea
+        Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 16px; spacing: 10px;
+                Rectangle {
+                    width: 32px; height: 32px; border-radius: 10px; background: #3b82f6;
+                    Text { text: "A"; color: white; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Text { text: "ADV Studio"; color: #f2f4fa; font-size: 16px; font-weight: 700; vertical-alignment: center; }
+                Chip { text: "Sin escena"; }
+                Text { text: root.engine-text; color: root.engine-ok ? #34d399 : #fbbf24; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Chip { text: "v" + root.app-version; }
+                Btn { text: "Grabar"; width: 90px; }
+                Btn { text: "Transmitir"; width: 110px; }
+            }
+        }
+        Rectangle { height: 1px; background: #ffffff5f; }
+
+        HorizontalLayout {
+            // Columna central
+            VerticalLayout {
+                padding: 16px; padding-left: 18px; padding-right: 18px; spacing: 14px; horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 14px; vertical-stretch: 1;
+                    Panel { title: "VISTA PREVIA"; empty: "Sin video: el motor no esta integrado"; }
+                    Glass {
+                        width: 120px; height: 150px; y: 0;
+                        VerticalLayout { padding: 10px; spacing: 8px; alignment: center;
+                            Text { text: "Transicion"; color: #aab0bf; font-size: 11px; horizontal-alignment: center; }
+                            Btn { text: "Corte"; }
+                            Btn { text: "Fundido"; }
+                        }
+                    }
+                    Panel { title: "EN VIVO"; empty: "Sin video: el motor no esta integrado"; }
+                }
+                // Seccion Inputs alta, con las escenas dentro
+                Glass {
+                    vertical-stretch: 3; min-height: 200px;
+                    HorizontalLayout {
+                        padding: 12px; spacing: 12px;
+                        VerticalLayout { width: 190px; spacing: 8px;
+                            Text { text: "ESCENAS"; color: #aab0bf; font-size: 11px; font-weight: 700; }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                        Rectangle { width: 1px; background: #ffffff26; }
+                        VerticalLayout { spacing: 8px; horizontal-stretch: 1;
+                            Text { text: "INPUTS"; color: #aab0bf; font-size: 11px; font-weight: 700; }
+                            Text { text: "Esta escena esta vacia."; color: #6c7384; font-size: 12px; vertical-stretch: 1; }
+                            HorizontalLayout { spacing: 8px; alignment: start;
+                                Btn { text: "Agregar input"; width: 130px; }
+                                Btn { text: "Multiview"; width: 100px; }
+                                Btn { text: "Herramientas"; width: 120px; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Btn { text: "Configuracion"; width: 120px; }
+                            }
+                        }
+                    }
+                }
+            }
+            // Mezclador a la derecha (330 px)
+            Glass {
+                width: 330px;
+                VerticalLayout { padding: 12px; spacing: 8px;
+                    Text { text: "MEZCLADOR DE AUDIO"; color: #aab0bf; font-size: 11px; font-weight: 700; }
+                    MixerStrip { name: "Master"; }
+                    Text { text: "Sin entradas de audio"; color: #6c7384; font-size: 12px; }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+    }
+}
