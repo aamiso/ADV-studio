@@ -2,6 +2,7 @@
 //! Es transparente al raton (WM_NCHITTEST = HTTRANSPARENT): los eventos pasan a la ventana de Slint.
 use std::sync::Once;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 

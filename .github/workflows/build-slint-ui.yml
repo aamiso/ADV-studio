@@ -64,7 +64,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          mkdir ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b capturas-slint
+          mkdir -p out ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b capturas-slint
           git config user.email actions@github.com && git config user.name actions
           git add . && git commit -qm capturas
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-slint

@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           cp mediciones/* out/ 2>/dev/null || true
-          mkdir ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b mediciones-slint
+          mkdir -p out ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b mediciones-slint
           git config user.email actions@github.com && git config user.name actions
           git add . && git commit -qm mediciones
           git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" mediciones-slint
