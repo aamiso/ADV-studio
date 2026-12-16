@@ -1,0 +1,33 @@
+info: CPU Name: AMD EPYC 9V74 80-Core Processor                
+info: CPU Speed: 2596MHz
+info: Physical Cores: 2, Logical Cores: 4
+info: Physical Memory: 16378MB Total, 13074MB Free
+info: Windows Version: 10.0 Build 26100 (release: 24H2; revision: 33828; 64-bit)
+info: Running as administrator: true
+info: Windows 10/11 Gaming Features:
+info: 	Game Mode: Probably On (no reg key set)
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) created
+info: ---------------------------------
+info: Initializing D3D11...
+info: Available Video Adapters: 
+info: Loading up D3D11 on adapter Microsoft Basic Render Driver (0)
+info: D3D11 loaded successfully, feature level used: b000
+info: DXGI increase maximum frame latency success
+debug: set_priority: SetGPUThreadPriority failed
+info: D3D11 GPU priority setup failed (not admin?)
+info: ---------------------------------
+info: video settings reset:
+	base resolution:   1280x720
+	output resolution: 1280x720
+	downscale filter:  Bicubic
+	fps:               30/1
+	format:            NV12
+	YUV mode:          Rec. 709/Partial
+info: NV12 texture support not available
+info: P010 texture support not available
+debug: ---------------------------------
+debug: Loading module: image-source.dll
+debug: source 'fondo' (color_source_v3) created
+debug: source 'escena' (scene) created
+SPIKE_REPORT draws=[96,98] rects=[[16, 46, 577, 486], [607, 46, 577, 486]]
+SPIKE_STEP displays destruidos
