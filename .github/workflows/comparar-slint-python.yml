@@ -25,26 +25,29 @@ jobs:
         run: |
           pip download pylibobs==33.0.0.2 --no-deps -d whl
           Expand-Archive (Get-ChildItem whl/*.whl | Select -First 1).FullName -DestinationPath obsx -Force
-      - name: Medir (3 rondas alternadas, 40 s cada una, descartando los primeros 15 s)
+      - name: Medir (2 rondas alternadas, 40 s cada una, descartando los primeros 15 s)
         shell: pwsh
         run: |
-          $env:OBS_BIN = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
+          $obs = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
           $env:ADV_BENCH = "1"
           New-Item -ItemType Directory out -Force | Out-Null
-          foreach ($i in 1..3) {
-            $p = Start-Process native/target/release/adv-studio-ui.exe -ArgumentList "--bench","40" -RedirectStandardOutput out/rust_$i.txt -RedirectStandardError out/rust_err_$i.txt -PassThru
-            python tools/medir_proceso.py $p.Id 40 15 slint out/slint_$i.json
-            $p.WaitForExit(15000) | Out-Null; if (-not $p.HasExited) { $p.Kill() }
-            Start-Sleep 3
-            $p = Start-Process python -ArgumentList "tools/reposo_python.py",".","42" -RedirectStandardOutput out/py_$i.txt -RedirectStandardError out/py_err_$i.txt -PassThru
-            python tools/medir_proceso.py $p.Id 40 15 python out/python_$i.json
+          function Medir($tag, $i, $exe, $argv) {
+            $p = Start-Process $exe -ArgumentList $argv -RedirectStandardOutput out/${tag}_$i.txt -RedirectStandardError out/${tag}_err_$i.txt -PassThru
+            python tools/medir_proceso.py $p.Id 40 15 $tag out/${tag}_$i.json
             $p.WaitForExit(15000) | Out-Null; if (-not $p.HasExited) { $p.Kill() }
             Start-Sleep 3
           }
-          python tools/comparar_rendimiento.py out/slint_1.json out/slint_2.json out/slint_3.json out/python_1.json out/python_2.json out/python_3.json | Tee-Object out/tabla.txt
-          "--- FPS y tiempo de render de libobs (Slint, ronda 3) ---"
-          Select-String -Path out/rust_3.txt -Pattern "UI_BENCH t=(20|30|40) "
-          "--- FPS y tiempo de render de libobs (Python, bench.py) ---"
+          $exe = "native/target/release/adv-studio-ui.exe"
+          foreach ($i in 1..2) {
+            $env:OBS_BIN = $obs;                              Medir "slint" $i $exe @("--bench","40")
+            $env:OBS_BIN = $obs; $env:SLINT_BACKEND = "winit-software"; Medir "slint_software" $i $exe @("--bench","40"); Remove-Item Env:SLINT_BACKEND
+            Remove-Item Env:OBS_BIN;                          Medir "slint_sin_motor" $i $exe @("--bench","40")
+            Medir "python" $i "python" @("tools/reposo_python.py",".","42")
+          }
+          python tools/comparar_rendimiento.py (Get-ChildItem out/*_?.json | % FullName) | Tee-Object out/tabla.txt
+          "--- FPS y tiempo de render de libobs (Slint) ---"
+          Select-String -Path out/slint_2.txt -Pattern "UI_BENCH t=(20|30|40) "
+          "--- libobs en Python (bench.py, sesion completa) ---"
           python tools/resumen_bench.py (Get-ChildItem mediciones/*.csv | Select -Last 1).FullName | Tee-Object out/fps_python.txt
       - name: Guardar resultados en la rama mediciones-slint
         if: always()
