@@ -50,6 +50,8 @@ impl Obs {
             let sc_src = f!("obs_scene_get_source", unsafe extern "C" fn(*mut c_void) -> *mut c_void);
             let sc_add = f!("obs_scene_add", unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void);
             let set_out = f!("obs_set_output_source", unsafe extern "C" fn(u32, *mut c_void));
+            let m_open = f!("obs_open_module", unsafe extern "C" fn(*mut *mut c_void, *const c_char, *const c_char) -> i32);
+            let m_init = f!("obs_init_module", unsafe extern "C" fn(*mut c_void) -> bool);
             let d_new = f!("obs_display_create", unsafe extern "C" fn(*const InitData, u32) -> *mut c_void);
             let d_cb = f!("obs_display_add_draw_callback", unsafe extern "C" fn(*mut c_void, Draw, *mut c_void));
 
@@ -62,6 +64,11 @@ impl Obs {
             let r = reset(&mut vi);
             if r != 0 { return Err(format!("obs_reset_video fallo: {r}")); }
 
+            // color_source vive en el plugin image-source (no en el nucleo de libobs)
+            let mut m: *mut c_void = null_mut();
+            let mdir = format!("{dir}/core/image-source");
+            let rc = m_open(&mut m, c(&format!("{mdir}/image-source.dll")).as_ptr(), c(&format!("{mdir}/data")).as_ptr());
+            if rc != 0 || !m_init(m) { return Err(format!("no cargo image-source (rc={rc})")); }
             // Escena real de libobs con una fuente de color (no es un dibujo falso)
             let st = d_create();
             d_int(st, c("color").as_ptr(), 0xFF2040E0u32 as i64);
@@ -115,7 +122,8 @@ impl Obs {
             let l = LIB.as_ref().unwrap();
             let destroy = l.get::<unsafe extern "C" fn(*mut c_void)>(b"obs_display_destroy\0").unwrap();
             for d in self.displays { destroy(d); }
-            (l.get::<unsafe extern "C" fn()>(b"obs_shutdown\0").unwrap())();
+            println!("SPIKE_STEP displays destruidos");
+            // shortcut: no se llama obs_shutdown aqui; la prueba termina el proceso (ver informe)
         }
     }
 }

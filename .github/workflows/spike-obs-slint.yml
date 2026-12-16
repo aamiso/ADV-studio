@@ -4,6 +4,8 @@ on:
     branches: [rediseno/adv-studio]
     paths: ["native/spike_obs_slint/**", ".github/workflows/spike-obs-slint.yml"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   spike:
     runs-on: windows-latest
@@ -39,3 +41,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: prueba-libobs-slint, path: out/ }
+      - name: Guardar capturas en la rama capturas-spike
+        if: always()
+        shell: bash
+        run: |
+          mkdir ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b capturas-spike
+          git config user.email actions@github.com && git config user.name actions
+          git add . && git commit -qm spike
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-spike
