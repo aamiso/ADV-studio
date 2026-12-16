@@ -212,7 +212,7 @@ impl Display {
                 return Err("ventana nula".into());
             }
             let api = obs.0.api;
-            let init = InitData { hwnd: handle as *mut c_void, cx: width, cy: height, num_backbuffers: 0, format: 5 /* BGRA */, zsformat: 0, adapter: 0 };
+            let init = InitData { hwnd: handle as *mut c_void, cx: width, cy: height, num_backbuffers: 1, format: 5 /* BGRA */, zsformat: 0, adapter: 0 };
             let ptr = unsafe { (api.display_create)(&init as *const _ as *const c_void, 0xFF301A10) };
             if ptr.is_null() {
                 return Err("obs_display_create devolvio NULL".into());
