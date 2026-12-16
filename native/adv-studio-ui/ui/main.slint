@@ -97,7 +97,7 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 padding: 16px; padding-left: 18px; padding-right: 18px; spacing: 14px; horizontal-stretch: 1;
                 HorizontalLayout {
-                    spacing: 14px; vertical-stretch: 1;
+                    spacing: 14px; vertical-stretch: 1; min-height: 230px;
                     preview := Panel { title: "VISTA PREVIA"; native-video: root.video-active; empty: "Sin video: el motor no esta activo"; }
                     Glass {
                         width: 120px; height: 150px; y: 0;
