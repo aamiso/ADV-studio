@@ -2,6 +2,8 @@
 
 Regla: la app Python/PySide6 NO se borra ni se reemplaza hasta verificar la nueva. Todo en `rediseno/adv-studio`. Codigo nuevo en `native/adv_studio_ui`.
 
+> Actualizacion etapa 1: el codigo ahora vive en el workspace `native/` (`obs-ffi`, `adv-core`, `adv-studio-ui`; ver `native/README.md`). La prueba `spike_obs_slint` se retiro: lo util paso a `obs-ffi` (carga de libobs, `Display`) y `adv-studio-ui` (ventanas hijas); sus resultados siguen documentados abajo. `native/adv_core` (PyO3) de `main` se descarto, no esta en esta rama.
+
 ## Estado real (etapa 0)
 - Hecho: ventana Slint con la distribucion actual (barra superior, Vista previa | Transicion | En vivo, Inputs con Escenas dentro, Mezclador). Compila y pasa 1 prueba en Linux; CI de Windows en `.github/workflows/build-slint-ui.yml`.
 - NO hecho: no hay libobs, ni escenas, ni inputs, ni audio, ni grabar/transmitir. Los botones estan apagados (no hacen nada) y los paneles dicen "motor no integrado". Nada esta simulado.

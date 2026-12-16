@@ -133,6 +133,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adv-core"
+version = "0.1.0"
+dependencies = [
+ "obs-ffi",
+]
+
+[[package]]
+name = "adv-studio-ui"
+version = "0.1.0"
+dependencies = [
+ "adv-core",
+ "raw-window-handle",
+ "slint",
+ "slint-build",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2317,9 +2335,9 @@ dependencies = [
 
 [[package]]
 name = "jobserver"
-version = "0.1.35"
+version = "0.1.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
+checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
 dependencies = [
  "getrandom",
  "libc",
@@ -3073,6 +3091,14 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "obs-ffi"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4133,17 +4159,6 @@ dependencies = [
  "web-sys",
  "windows-sys 0.61.2",
  "x11rb",
-]
-
-[[package]]
-name = "spike-obs-slint"
-version = "0.0.1"
-dependencies = [
- "libloading",
- "raw-window-handle",
- "slint",
- "slint-build",
- "windows-sys 0.59.0",
 ]
 
 [[package]]

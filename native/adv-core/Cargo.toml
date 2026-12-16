@@ -1,0 +1,9 @@
+[package]
+name = "adv-core"
+description = "Nucleo de ADV Studio: estado y reglas. No dibuja nada; habla con libobs solo por obs-ffi."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+obs-ffi = { path = "../obs-ffi" }

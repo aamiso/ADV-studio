@@ -2,24 +2,56 @@ name: Slint + Rust (migracion)
 on:
   push:
     branches: [rediseno/adv-studio]
-    paths: ["native/adv_studio_ui/**", ".github/workflows/build-slint-ui.yml"]
+    paths: ["native/**", ".github/workflows/build-slint-ui.yml"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: native/adv_studio_ui }
+        with: { workspaces: native }
       - name: Pruebas
-        working-directory: native/adv_studio_ui
-        run: cargo test --release
+        working-directory: native
+        run: cargo test --workspace --release
       - name: Compilar
-        working-directory: native/adv_studio_ui
-        run: cargo build --release
+        working-directory: native
+        run: cargo build --workspace --release
+      - name: Bajar libobs (rueda de pylibobs)
+        shell: pwsh
+        run: |
+          pip download pylibobs==33.0.0.2 --no-deps -d whl
+          Expand-Archive (Get-ChildItem whl/*.whl | Select -First 1).FullName -DestinationPath obsx -Force
+      - name: Ejecutar con libobs real y capturar
+        shell: pwsh
+        run: |
+          pip install pillow
+          $env:OBS_BIN = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
+          New-Item -ItemType Directory out -Force | Out-Null
+          $p = Start-Process native/target/release/adv-studio-ui.exe -ArgumentList "--auto-exit" -RedirectStandardOutput out/salida.txt -RedirectStandardError out/error.txt -PassThru
+          Start-Sleep 2
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/antes_resize.png')"
+          Start-Sleep 2.5
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/despues_resize.png')"
+          $p.WaitForExit(15000) | Out-Null
+          Get-Content out/salida.txt, out/error.txt
+          "exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path out/salida.txt -Pattern "UI_REPORT draws=\[[1-9]")) { throw "la prueba con libobs fallo" }
       - uses: actions/upload-artifact@v4
         with:
           name: ADV-Studio-Slint-windows
-          path: native/adv_studio_ui/target/release/adv-studio-ui.exe
+          path: native/target/release/adv-studio-ui.exe
           if-no-files-found: error
+      - name: Guardar capturas en la rama capturas-slint
+        if: always()
+        shell: bash
+        run: |
+          mkdir ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b capturas-slint
+          git config user.email actions@github.com && git config user.name actions
+          git add . && git commit -qm capturas
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-slint

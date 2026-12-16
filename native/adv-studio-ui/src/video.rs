@@ -1,0 +1,60 @@
+//! Puente entre los huecos de video de Slint y las pantallas de libobs (Vista previa y Program).
+//! Rect = [x, y, ancho, alto] en pixeles fisicos.
+pub type Rects = [[i32; 4]; 2];
+
+#[cfg(windows)]
+mod imp {
+    use super::Rects;
+    use crate::native_view::ChildWindow;
+    use adv_core::{Display, Engine};
+
+    struct View {
+        display: Display, // primero: se destruye antes que su ventana
+        window: ChildWindow,
+    }
+
+    pub struct VideoViews([View; 2]);
+
+    impl VideoViews {
+        pub fn new(parent: isize, engine: &Engine, rects: &Rects) -> Result<Self, String> {
+            let mk = |r: [i32; 4]| -> Result<View, String> {
+                let window = ChildWindow::new(parent, r)?;
+                let display = engine.create_display(window.handle(), r[2] as u32, r[3] as u32)?;
+                Ok(View { display, window })
+            };
+            Ok(VideoViews([mk(rects[0])?, mk(rects[1])?]))
+        }
+
+        pub fn sync(&mut self, rects: &Rects) {
+            for (v, r) in self.0.iter_mut().zip(rects) {
+                if v.window.set_rect(*r) {
+                    v.display.resize(r[2] as u32, r[3] as u32);
+                }
+            }
+        }
+
+        pub fn draws(&self) -> [u32; 2] {
+            [self.0[0].display.draws(), self.0[1].display.draws()]
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::Rects;
+    use adv_core::Engine;
+
+    pub struct VideoViews;
+
+    impl VideoViews {
+        pub fn new(_: isize, _: &Engine, _: &Rects) -> Result<Self, String> {
+            Err("el video nativo solo esta implementado en Windows".into())
+        }
+        pub fn sync(&mut self, _: &Rects) {}
+        pub fn draws(&self) -> [u32; 2] {
+            [0, 0]
+        }
+    }
+}
+
+pub use imp::VideoViews;
