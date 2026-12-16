@@ -37,9 +37,10 @@ component Panel inherits Glass {
     out property <length> vh: video.height;
     VerticalLayout {
         padding: 12px; spacing: 8px;
-        Text { text: root.title; color: #aab0bf; font-size: 11px; font-weight: 700; }
+        Text { text: root.title; color: #aab0bf; font-size: 11px; font-weight: 700; vertical-stretch: 0; }
         // Aqui ira la superficie nativa de libobs (Display). Hoy: vacia a proposito.
         video := Rectangle {
+            vertical-stretch: 1;
             background: #05060a; border-radius: 10px;
             Text { visible: !root.native-video; text: root.empty; color: #6c7384; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
         }
