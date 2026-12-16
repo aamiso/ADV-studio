@@ -8,7 +8,7 @@ use libloading::Library;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::Arc;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -19,6 +19,22 @@ pub struct VideoSettings {
     pub width: u32,
     pub height: u32,
 }
+
+#[repr(C)]
+struct AudioInfo {
+    samples_per_sec: u32,
+    speakers: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Vec2 {
+    pub x: f32,
+    pub y: f32,
+}
+
+mod objects;
+pub use objects::*;
 
 #[repr(C)]
 struct VideoInfo {
@@ -65,6 +81,56 @@ struct Api {
     render_main_texture: unsafe extern "C" fn(),
     display_size: unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32),
     shutdown: unsafe extern "C" fn(),
+    reset_audio: unsafe extern "C" fn(*const AudioInfo) -> bool,
+    open_module: unsafe extern "C" fn(*mut *mut c_void, *const c_char, *const c_char) -> i32,
+    init_module: unsafe extern "C" fn(*mut c_void) -> bool,
+    post_load_modules: unsafe extern "C" fn(),
+    enter_graphics: unsafe extern "C" fn(),
+    leave_graphics: unsafe extern "C" fn(),
+    gs_projection_push: unsafe extern "C" fn(),
+    gs_projection_pop: unsafe extern "C" fn(),
+    gs_set_viewport: unsafe extern "C" fn(i32, i32, i32, i32),
+    gs_ortho: unsafe extern "C" fn(f32, f32, f32, f32, f32, f32),
+    source_video_render: unsafe extern "C" fn(*mut c_void),
+    set_output_source: unsafe extern "C" fn(u32, *mut c_void),
+    enum_input_types2: unsafe extern "C" fn(usize, *mut *const c_char, *mut *const c_char) -> bool,
+    enum_transition_types: unsafe extern "C" fn(usize, *mut *const c_char) -> bool,
+    source_output_flags: unsafe extern "C" fn(*const c_char) -> u32,
+    source_display_name: unsafe extern "C" fn(*const c_char) -> *const c_char,
+    // objetos (ver objects.rs)
+    data_create: unsafe extern "C" fn() -> *mut c_void,
+    data_release: unsafe extern "C" fn(*mut c_void),
+    data_set_int: unsafe extern "C" fn(*mut c_void, *const c_char, i64),
+    data_set_string: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char),
+    data_set_bool: unsafe extern "C" fn(*mut c_void, *const c_char, bool),
+    data_set_double: unsafe extern "C" fn(*mut c_void, *const c_char, f64),
+    data_get_json: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+    data_create_from_json: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    source_create: unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void, *mut c_void) -> *mut c_void,
+    source_release: unsafe extern "C" fn(*mut c_void),
+    source_get_width: unsafe extern "C" fn(*mut c_void) -> u32,
+    source_get_height: unsafe extern "C" fn(*mut c_void) -> u32,
+    source_get_settings: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    source_inc_showing: unsafe extern "C" fn(*mut c_void),
+    source_dec_showing: unsafe extern "C" fn(*mut c_void),
+    scene_create_private: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    scene_release: unsafe extern "C" fn(*mut c_void),
+    scene_get_source: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    scene_add: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void,
+    item_remove: unsafe extern "C" fn(*mut c_void),
+    item_set_visible: unsafe extern "C" fn(*mut c_void, bool),
+    item_set_locked: unsafe extern "C" fn(*mut c_void, bool),
+    item_set_order_position: unsafe extern "C" fn(*mut c_void, i32),
+    item_set_pos: unsafe extern "C" fn(*mut c_void, *const Vec2),
+    item_set_scale: unsafe extern "C" fn(*mut c_void, *const Vec2),
+    item_set_alignment: unsafe extern "C" fn(*mut c_void, u32),
+    item_set_bounds_type: unsafe extern "C" fn(*mut c_void, i32),
+    item_set_bounds_alignment: unsafe extern "C" fn(*mut c_void, u32),
+    item_set_bounds: unsafe extern "C" fn(*mut c_void, *const Vec2),
+    transition_set: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    transition_start: unsafe extern "C" fn(*mut c_void, i32, u32, *mut c_void) -> bool,
+    transition_set_size: unsafe extern "C" fn(*mut c_void, u32, u32),
+    transition_clear: unsafe extern "C" fn(*mut c_void),
     active_fps: unsafe extern "C" fn() -> f64,
     average_frame_time_ns: unsafe extern "C" fn() -> u64,
     total_frames: unsafe extern "C" fn() -> u32,
@@ -129,6 +195,55 @@ impl Obs {
             render_main_texture: sym!("obs_render_main_texture"),
             display_size: sym!("obs_display_size"),
             shutdown: sym!("obs_shutdown"),
+            reset_audio: sym!("obs_reset_audio"),
+            open_module: sym!("obs_open_module"),
+            init_module: sym!("obs_init_module"),
+            post_load_modules: sym!("obs_post_load_modules"),
+            enter_graphics: sym!("obs_enter_graphics"),
+            leave_graphics: sym!("obs_leave_graphics"),
+            gs_projection_push: sym!("gs_projection_push"),
+            gs_projection_pop: sym!("gs_projection_pop"),
+            gs_set_viewport: sym!("gs_set_viewport"),
+            gs_ortho: sym!("gs_ortho"),
+            source_video_render: sym!("obs_source_video_render"),
+            set_output_source: sym!("obs_set_output_source"),
+            enum_input_types2: sym!("obs_enum_input_types2"),
+            enum_transition_types: sym!("obs_enum_transition_types"),
+            source_output_flags: sym!("obs_get_source_output_flags"),
+            source_display_name: sym!("obs_source_get_display_name"),
+            data_create: sym!("obs_data_create"),
+            data_release: sym!("obs_data_release"),
+            data_set_int: sym!("obs_data_set_int"),
+            data_set_string: sym!("obs_data_set_string"),
+            data_set_bool: sym!("obs_data_set_bool"),
+            data_set_double: sym!("obs_data_set_double"),
+            data_get_json: sym!("obs_data_get_json"),
+            data_create_from_json: sym!("obs_data_create_from_json"),
+            source_create: sym!("obs_source_create"),
+            source_release: sym!("obs_source_release"),
+            source_get_width: sym!("obs_source_get_width"),
+            source_get_height: sym!("obs_source_get_height"),
+            source_get_settings: sym!("obs_source_get_settings"),
+            source_inc_showing: sym!("obs_source_inc_showing"),
+            source_dec_showing: sym!("obs_source_dec_showing"),
+            scene_create_private: sym!("obs_scene_create_private"),
+            scene_release: sym!("obs_scene_release"),
+            scene_get_source: sym!("obs_scene_get_source"),
+            scene_add: sym!("obs_scene_add"),
+            item_remove: sym!("obs_sceneitem_remove"),
+            item_set_visible: sym!("obs_sceneitem_set_visible"),
+            item_set_locked: sym!("obs_sceneitem_set_locked"),
+            item_set_order_position: sym!("obs_sceneitem_set_order_position"),
+            item_set_pos: sym!("obs_sceneitem_set_pos"),
+            item_set_scale: sym!("obs_sceneitem_set_scale"),
+            item_set_alignment: sym!("obs_sceneitem_set_alignment"),
+            item_set_bounds_type: sym!("obs_sceneitem_set_bounds_type"),
+            item_set_bounds_alignment: sym!("obs_sceneitem_set_bounds_alignment"),
+            item_set_bounds: sym!("obs_sceneitem_set_bounds"),
+            transition_set: sym!("obs_transition_set"),
+            transition_start: sym!("obs_transition_start"),
+            transition_set_size: sym!("obs_transition_set_size"),
+            transition_clear: sym!("obs_transition_clear"),
             active_fps: sym!("obs_get_active_fps"),
             average_frame_time_ns: sym!("obs_get_average_frame_time_ns"),
             total_frames: sym!("obs_get_total_frames"),
@@ -164,8 +279,96 @@ impl Obs {
                 return Err(format!("obs_reset_video fallo ({r})"));
             }
         }
+        let ai = AudioInfo { samples_per_sec: 44100, speakers: 2 /* estereo, como la version Python */ };
+        if !unsafe { (api.reset_audio)(&ai) } {
+            return Err("obs_reset_audio fallo".into());
+        }
         let version = unsafe { CStr::from_ptr((api.version_string)()) }.to_string_lossy().into_owned();
         Ok(Obs(Arc::new(Inner { api, version, _lib: lib })))
+    }
+
+    pub(crate) fn api(&self) -> &Api {
+        &self.0.api
+    }
+
+    /// Carga los plugins de `dir/core/<nombre>/<nombre>.dll` (disposicion de la rueda pylibobs), uno por uno
+    /// como hace la version Python. Devuelve (nombre, motivo) de los que no cargaron.
+    pub fn load_modules(&self, dir: &Path) -> Vec<(String, String)> {
+        let a = &self.0.api;
+        let mut failed = vec![];
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("core")).map(|d| d.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        names.sort();
+        for n in names {
+            let base = dir.join("core").join(&n);
+            #[cfg(windows)]
+            let bin = base.join(format!("{n}.dll"));
+            #[cfg(not(windows))]
+            let bin = base.join(format!("{n}.so"));
+            if !bin.exists() {
+                continue;
+            }
+            let (Ok(b), Ok(d)) = (CString::new(bin.to_string_lossy().replace('\\', "/")), CString::new(base.join("data").to_string_lossy().replace('\\', "/"))) else { continue };
+            let mut module: *mut c_void = null_mut();
+            let rc = unsafe { (a.open_module)(&mut module, b.as_ptr(), d.as_ptr()) };
+            if rc != 0 {
+                failed.push((n, format!("error {rc}")));
+            } else if !unsafe { (a.init_module)(module) } {
+                failed.push((n, "obs_module_load devolvio false".into()));
+            }
+        }
+        unsafe { (a.post_load_modules)() };
+        failed
+    }
+
+    /// Tipos de fuente (id) y de transicion que libobs tiene registrados.
+    pub fn input_types(&self) -> Vec<String> {
+        let a = &self.0.api;
+        let (mut out, mut i) = (vec![], 0);
+        loop {
+            let (mut id, mut un): (*const c_char, *const c_char) = (null(), null());
+            if !unsafe { (a.enum_input_types2)(i, &mut id, &mut un) } {
+                return out;
+            }
+            for p in [id, un] {
+                if !p.is_null() {
+                    let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+                    if !out.contains(&s) {
+                        out.push(s);
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+
+    pub fn transition_types(&self) -> Vec<String> {
+        let a = &self.0.api;
+        let (mut out, mut i) = (vec![], 0);
+        loop {
+            let mut id: *const c_char = null();
+            if !unsafe { (a.enum_transition_types)(i, &mut id) } {
+                return out;
+            }
+            out.push(unsafe { CStr::from_ptr(id) }.to_string_lossy().into_owned());
+            i += 1;
+        }
+    }
+
+    /// Banderas de salida de un tipo de fuente (1 = video, 2 = audio).
+    pub fn source_flags(&self, id: &str) -> u32 {
+        CString::new(id).map(|c| unsafe { (self.0.api.source_output_flags)(c.as_ptr()) }).unwrap_or(0)
+    }
+
+    /// Nombre legible de un tipo de fuente (el que muestra libobs), si lo tiene.
+    pub fn display_name(&self, id: &str) -> Option<String> {
+        let c = CString::new(id).ok()?;
+        let p = unsafe { (self.0.api.source_display_name)(c.as_ptr()) };
+        (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
+    }
+
+    /// Canal de salida de libobs (0 = programa, 1..=64 audio, 40..47 capas). `None` lo vacia.
+    pub fn set_output_source(&self, channel: u32, source: Option<&dyn AsSourcePtr>) {
+        unsafe { (self.0.api.set_output_source)(channel, source.map_or(null_mut(), |s| s.source_ptr())) }
     }
 
     pub fn version(&self) -> &str {
@@ -178,16 +381,55 @@ impl Obs {
     }
 }
 
+/// Que dibuja una pantalla: el lienzo principal (En vivo) o una fuente concreta (Vista previa).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum DisplayMode {
+    Main,
+    Source,
+}
+
+/// (x, y, ancho, alto) que encaja el lienzo en la ventana sin deformarlo; None si algo mide 0.
+/// Igual que `_letterbox_viewport` de pylibobs.
+pub fn letterbox(canvas: (u32, u32), widget: (u32, u32)) -> Option<(i32, i32, i32, i32)> {
+    let ((cw, ch), (ww, wh)) = (canvas, widget);
+    if cw == 0 || ch == 0 || ww == 0 || wh == 0 {
+        return None;
+    }
+    if ww as u64 * ch as u64 > cw as u64 * wh as u64 {
+        let w = (cw as f64 * wh as f64 / ch as f64) as i32; // ventana mas ancha: barras a los lados
+        Some(((ww as i32 - w) / 2, 0, w, wh as i32))
+    } else {
+        let h = (ch as f64 * ww as f64 / cw as f64) as i32;
+        Some((0, (wh as i32 - h) / 2, ww as i32, h))
+    }
+}
+
 struct DrawCtx {
-    render: unsafe extern "C" fn(),
+    api: Api,
+    mode: DisplayMode,
+    canvas: (u32, u32),
+    source: AtomicPtr<c_void>, // solo modo Source; null = no dibuja nada
     draws: AtomicU32,
 }
 
-unsafe extern "C" fn draw(p: *mut c_void, _cx: u32, _cy: u32) {
+unsafe extern "C" fn draw(p: *mut c_void, cx: u32, cy: u32) {
     let ctx = &*(p as *const DrawCtx);
     ctx.draws.fetch_add(1, Ordering::Relaxed);
-    // shortcut: estira la textura principal al Display; el letterbox llega con Program/Preview reales
-    (ctx.render)();
+    let src = ctx.source.load(Ordering::Acquire);
+    if ctx.mode == DisplayMode::Source && src.is_null() {
+        return;
+    }
+    let Some((x, y, w, h)) = letterbox(ctx.canvas, (cx, cy)) else { return };
+    let a = &ctx.api;
+    (a.gs_projection_push)();
+    (a.gs_set_viewport)(x, y, w, h);
+    (a.gs_ortho)(0.0, ctx.canvas.0 as f32, 0.0, ctx.canvas.1 as f32, -100.0, 100.0);
+    if ctx.mode == DisplayMode::Main {
+        (a.render_main_texture)();
+    } else {
+        (a.source_video_render)(src);
+    }
+    (a.gs_projection_pop)();
 }
 
 /// Pantalla de libobs dibujando sobre una ventana nativa que el llamador posee.
@@ -199,11 +441,11 @@ pub struct Display {
 }
 
 impl Display {
-    /// `handle`: HWND (Windows). En otras plataformas aun no esta implementado.
-    pub fn create(obs: &Obs, handle: usize, width: u32, height: u32) -> Result<Display> {
+    /// `handle`: HWND (Windows). `canvas`: tamano del video de libobs (para el letterbox).
+    pub fn create(obs: &Obs, handle: usize, width: u32, height: u32, canvas: (u32, u32), mode: DisplayMode) -> Result<Display> {
         #[cfg(not(windows))]
         {
-            let _ = (obs, handle, width, height);
+            let _ = (obs, handle, width, height, canvas, mode);
             Err("las pantallas nativas solo estan implementadas en Windows".into())
         }
         #[cfg(windows)]
@@ -217,9 +459,20 @@ impl Display {
             if ptr.is_null() {
                 return Err("obs_display_create devolvio NULL".into());
             }
-            let ctx = Box::new(DrawCtx { render: api.render_main_texture, draws: AtomicU32::new(0) });
+            let ctx = Box::new(DrawCtx { api, mode, canvas, source: AtomicPtr::new(null_mut()), draws: AtomicU32::new(0) });
             unsafe { (api.display_add_draw)(ptr, draw, &*ctx as *const DrawCtx as *mut c_void) };
             Ok(Display { obs: obs.clone(), ptr, ctx })
+        }
+    }
+
+    /// Fuente que dibuja una pantalla en modo `Source` (None = nada). Al volver, ningun dibujo en curso la usa:
+    /// asi se puede soltar la fuente sin riesgo.
+    pub fn set_source(&self, source: Option<&dyn AsSourcePtr>) {
+        let a = &self.obs.0.api;
+        unsafe {
+            (a.enter_graphics)();
+            self.ctx.source.store(source.map_or(null_mut(), |s| s.source_ptr()), Ordering::Release);
+            (a.leave_graphics)();
         }
     }
 
@@ -249,6 +502,15 @@ impl Drop for Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letterbox_igual_que_pylibobs() {
+        assert_eq!(letterbox((1280, 720), (1280, 720)), Some((0, 0, 1280, 720)));
+        assert_eq!(letterbox((1280, 720), (1000, 1000)), Some((0, 219, 1000, 562))); // ventana alta: barras arriba y abajo
+        assert_eq!(letterbox((1280, 720), (2000, 720)), Some((360, 0, 1280, 720))); // ventana ancha: barras a los lados
+        assert_eq!(letterbox((1280, 720), (0, 50)), None);
+    }
+
     #[test]
     fn carpeta_inexistente_da_error_claro() {
         let e = Obs::start(Path::new("no-existe"), &VideoSettings { fps: 30, width: 1280, height: 720 }).err().unwrap();

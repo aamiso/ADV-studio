@@ -1,3 +1,7 @@
+import { ComboBox, LineEdit } from "std-widgets.slint";
+
+export struct Row { id: int, text: string, on: bool }
+
 // Distribucion de la version Python (main.py::_build_ui_new), sin funciones simuladas.
 // Colores: fondo oscuro comun + paneles translucidos. Slint no tiene desenfoque de fondo (blur):
 // el "vidrio" real se hara por etapas (ver docs/MIGRACION_SLINT_RUST.md).
@@ -13,6 +17,7 @@ component Glass inherits Rectangle {
 component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: false; // sin accion conectada = apagado, no finge
+    callback clicked();
     height: 34px;
     border-radius: 12px;
     background: #ffffff10;
@@ -20,6 +25,17 @@ component Btn inherits Rectangle {
     border-color: #ffffff22;
     opacity: root.enabled ? 1.0 : 0.55;
     Text { text: root.text; color: #e8eaf0; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component ListRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 30px; border-radius: 8px;
+    background: root.on ? #3b82f640 : #ffffff0a;
+    Text { x: 10px; width: parent.width - 20px; text: root.text; color: #e8eaf0; font-size: 12px; vertical-alignment: center; overflow: elide; }
+    TouchArea { clicked => { root.clicked(); } }
 }
 
 component Chip inherits Text {
@@ -67,7 +83,26 @@ export component MainWindow inherits Window {
     in property <bool> engine-ok;
     in property <string> app-version;
     in property <bool> video-active;
+    in property <[Row]> scenes;
+    in property <[Row]> inputs;
+    in property <[Row]> entries;
+    in property <[string]> type-labels;
+    in property <string> scene-name;
+    in property <string> message;
     callback video-pressed(string, int);
+    callback scene-clicked(int);
+    callback new-scene();
+    callback dup-scene();
+    callback remove-scene();
+    callback take(string);
+    callback add-input(int, string);
+    callback input-use(int);
+    callback input-remove(int);
+    callback entry-remove(int);
+    callback entry-up(int);
+    callback entry-down(int);
+    callback entry-visible(int);
+    callback entry-locked(int);
     callback geometry-changed();
     changed pv-x => { root.geometry-changed(); }
     changed pv-y => { root.geometry-changed(); }
@@ -103,7 +138,7 @@ export component MainWindow inherits Window {
                     Text { text: "A"; color: white; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 Text { text: "ADV Studio"; color: #f2f4fa; font-size: 16px; font-weight: 700; vertical-alignment: center; }
-                Chip { text: "Sin escena"; }
+                Chip { text: root.scene-name; }
                 Text { text: root.engine-text; color: root.engine-ok ? #34d399 : #fbbf24; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 Chip { text: "v" + root.app-version; }
                 Btn { text: "Grabar"; width: 90px; }
@@ -123,8 +158,8 @@ export component MainWindow inherits Window {
                         width: 120px; height: 150px; y: 0;
                         VerticalLayout { padding: 10px; spacing: 8px; alignment: center;
                             Text { text: "Transicion"; color: #aab0bf; font-size: 11px; horizontal-alignment: center; }
-                            Btn { text: "Corte"; }
-                            Btn { text: "Fundido"; }
+                            Btn { text: "Corte"; enabled: root.video-active; clicked => { root.take("cut"); } }
+                            Btn { text: "Fundido"; enabled: root.video-active; clicked => { root.take("fade"); } }
                         }
                     }
                     program := Panel { pressed(b) => { root.video-pressed("program", b); } title: "EN VIVO"; native-video: root.video-active; empty: "Sin video: el motor no esta activo"; }
@@ -136,14 +171,40 @@ export component MainWindow inherits Window {
                         padding: 12px; spacing: 12px;
                         VerticalLayout { width: 190px; spacing: 8px;
                             Text { text: "ESCENAS"; color: #aab0bf; font-size: 11px; font-weight: 700; }
+                            for r in root.scenes : ListRow { text: r.text; on: r.on; clicked => { root.scene-clicked(r.id); } }
                             Rectangle { vertical-stretch: 1; }
+                            HorizontalLayout { spacing: 6px;
+                                Btn { text: "Nueva"; enabled: root.video-active; clicked => { root.new-scene(); } }
+                                Btn { text: "Copiar"; enabled: root.video-active; clicked => { root.dup-scene(); } }
+                                Btn { text: "Quitar"; enabled: root.video-active; clicked => { root.remove-scene(); } }
+                            }
                         }
                         Rectangle { width: 1px; background: #ffffff26; }
                         VerticalLayout { spacing: 8px; horizontal-stretch: 1;
                             Text { text: "INPUTS"; color: #aab0bf; font-size: 11px; font-weight: 700; }
-                            Text { text: "Esta escena esta vacia."; color: #6c7384; font-size: 12px; vertical-stretch: 1; }
+                            Text { visible: root.inputs.length == 0; height: self.visible ? 20px : 0px; text: "Aun no hay inputs. Agrega uno abajo."; color: #6c7384; font-size: 12px; }
+                            for r in root.inputs : HorizontalLayout { spacing: 6px;
+                                ListRow { text: r.text; on: false; horizontal-stretch: 1; }
+                                Btn { text: "A la escena"; width: 100px; height: 30px; enabled: r.on; clicked => { root.input-use(r.id); } }
+                                Btn { text: "Quitar"; width: 70px; height: 30px; enabled: true; clicked => { root.input-remove(r.id); } }
+                            }
+                            Text { text: "EN LA ESCENA"; color: #aab0bf; font-size: 11px; font-weight: 700; }
+                            for r in root.entries : HorizontalLayout { spacing: 4px;
+                                ListRow { text: r.text; on: r.on; horizontal-stretch: 1; }
+                                Btn { text: "Arriba"; width: 64px; height: 30px; enabled: true; clicked => { root.entry-up(r.id); } }
+                                Btn { text: "Abajo"; width: 64px; height: 30px; enabled: true; clicked => { root.entry-down(r.id); } }
+                                Btn { text: "Ver/Ocultar"; width: 90px; height: 30px; enabled: true; clicked => { root.entry-visible(r.id); } }
+                                Btn { text: "Bloq."; width: 56px; height: 30px; enabled: true; clicked => { root.entry-locked(r.id); } }
+                                Btn { text: "Sacar"; width: 60px; height: 30px; enabled: true; clicked => { root.entry-remove(r.id); } }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                            Text { text: root.message; color: #fbbf24; font-size: 12px; overflow: elide; }
+                            HorizontalLayout { spacing: 8px;
+                                kind := ComboBox { model: root.type-labels; width: 230px; }
+                                value := LineEdit { placeholder-text: "Ruta del archivo, direccion o texto"; horizontal-stretch: 1; }
+                            }
                             HorizontalLayout { spacing: 8px; alignment: start;
-                                Btn { text: "Agregar input"; width: 130px; }
+                                Btn { text: "Agregar input"; width: 130px; enabled: root.video-active; clicked => { root.add-input(kind.current-index, value.text); } }
                                 Btn { text: "Multiview"; width: 100px; }
                                 Btn { text: "Herramientas"; width: 120px; }
                                 Rectangle { horizontal-stretch: 1; }
