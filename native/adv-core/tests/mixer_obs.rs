@@ -111,22 +111,24 @@ fn mezclador_con_audio_real() {
     e.set_solo(uid, false).unwrap();
     assert!(!e.input_monitoring(uid));
 
-    // filtros
-    let types = e.filter_types(uid).unwrap();
+    // filtros (como en la version Python, un input de video solo ofrece filtros de video: se prueba con uno de solo audio)
+    let mic = e.add_input("mic", Some("Microfono"), None).expect("mic");
+    assert!(e.filter_types(uid).unwrap().iter().all(|t| t.0 != "gain_filter"), "el video no ofrece filtros de audio");
+    let types = e.filter_types(mic).unwrap();
     eprintln!("FILTROS de audio disponibles: {types:?}");
     assert!(types.iter().any(|t| t.0 == "gain_filter"), "falta gain_filter");
-    e.add_filter(uid, "gain_filter", None).unwrap();
-    e.add_filter(uid, "limiter_filter", None).unwrap();
-    let names = |e: &Engine| e.list_filters(uid).into_iter().map(|f| f.kind).collect::<Vec<_>>();
+    e.add_filter(mic, "gain_filter", None).unwrap();
+    e.add_filter(mic, "limiter_filter", None).unwrap();
+    let names = |e: &Engine| e.list_filters(mic).into_iter().map(|f| f.kind).collect::<Vec<_>>();
     assert_eq!(names(&e), ["gain_filter", "limiter_filter"]);
-    e.update_filter(uid, 0, r#"{"db": -6.0}"#).unwrap();
-    assert!(e.filter_settings(uid, 0).unwrap().contains("-6"), "{}", e.filter_settings(uid, 0).unwrap());
-    assert!(e.update_filter(uid, 0, "no es json").is_err());
-    e.move_filter(uid, 1, -1).unwrap(); // sube el segundo
+    e.update_filter(mic, 0, r#"{"db": -6.0}"#).unwrap();
+    assert!(e.filter_settings(mic, 0).unwrap().contains("-6"), "{}", e.filter_settings(mic, 0).unwrap());
+    assert!(e.update_filter(mic, 0, "no es json").is_err());
+    e.move_filter(mic, 1, -1).unwrap(); // sube el segundo
     assert_eq!(names(&e), ["limiter_filter", "gain_filter"], "el orden se lee de libobs");
-    e.set_filter_enabled(uid, 0, false).unwrap();
-    assert!(!e.list_filters(uid)[0].enabled);
-    e.set_filter_enabled(uid, 0, true).unwrap();
+    e.set_filter_enabled(mic, 0, false).unwrap();
+    assert!(!e.list_filters(mic)[0].enabled);
+    e.set_filter_enabled(mic, 0, true).unwrap();
 
     // quitar y restaurar el audio de un input de video sin perder el video
     e.set_route(uid, 2, true).unwrap();
@@ -150,8 +152,9 @@ fn mezclador_con_audio_real() {
     assert_eq!(e2.master_volume(), 0.8);
     assert_eq!(e2.engine_audio_state(u2).unwrap().3, 0b101);
     assert!(e2.engine_audio_state(u2).unwrap().2, "mono guardado");
-    assert_eq!(e2.list_filters(u2).len(), 2);
-    assert_eq!(e2.list_filters(u2)[0].kind, "limiter_filter");
+    let m2 = e2.model().inputs[1].uid;
+    assert_eq!(e2.list_filters(m2).len(), 2);
+    assert_eq!(e2.list_filters(m2)[0].kind, "limiter_filter");
     drop(e2); // cierra con medidores y filtros vivos
     eprintln!("MIXER_OBS_OK");
 }
