@@ -133,7 +133,8 @@ fn mezclador_con_audio_real() {
     // quitar y restaurar el audio de un input de video sin perder el video
     e.set_route(uid, 2, true).unwrap();
     e.set_input_audio_enabled(uid, false).unwrap();
-    assert!(e.strips().is_empty());
+    assert!(e.strips().iter().all(|s| s.uid != uid), "sin audio no debe salir en el mezclador");
+    assert_eq!(e.strips().len(), 1); // queda el microfono
     assert_eq!(e.engine_audio_state(uid).unwrap().3, 0);
     e.set_input_audio_enabled(uid, true).unwrap();
     assert_eq!(e.engine_audio_state(uid).unwrap().3, 0b101, "vuelven los buses de antes");
