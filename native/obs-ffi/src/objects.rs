@@ -20,6 +20,9 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub(crate) fn raw(&self) -> *mut c_void {
+        self.ptr
+    }
     pub fn new(obs: &Obs) -> Settings {
         Settings { obs: obs.clone(), ptr: unsafe { (obs.api().data_create)() } }
     }

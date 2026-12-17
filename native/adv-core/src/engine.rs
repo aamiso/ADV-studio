@@ -1,18 +1,19 @@
 //! El motor: el modelo de escenas/inputs (model.rs) unido a los objetos reales de libobs (obs-ffi).
 //! Cada operacion valida con el modelo primero y despues toca libobs; si algo falla, el modelo no cambia.
 use crate::mixer::{self, clamp_mask, db_of, decay, gain_of, monitor_wants, post_fader, FLOOR_DB, ROUTE_DEFAULT};
+use crate::config::Config;
 use crate::model::Model;
+use crate::outputs::{record_file_name, record_output_id, stream_plan, valid_bus};
 use crate::project::{InputJson, ItemJson, Project, SceneJson};
 use crate::transform::{Placement, Transform};
 use crate::types::{input_type, is_tool, resolve_kind, INPUT_TYPES, TRANSITIONS};
-use obs_ffi::{Filter, LevelTap, MixTap, Display, DisplayMode, Obs, Scene, SceneItem, Settings, Source, Stats, Transition, VideoSettings};
+use obs_ffi::{AudioEncoder, Output, Service, VideoEncoder, Filter, LevelTap, MixTap, Display, DisplayMode, Obs, Scene, SceneItem, Settings, Source, Stats, Transition, VideoSettings};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 use std::rc::Rc;
 
-/// Video base provisional. Se reemplaza al portar la configuracion (resolution/fps de config.json).
-const VIDEO: VideoSettings = VideoSettings { fps: 30, width: 1280, height: 720 };
 
 #[derive(Debug, PartialEq)]
 pub enum EngineStatus {
@@ -113,7 +114,33 @@ struct SceneHandle {
     items: HashMap<u32, SceneItem>,
 }
 
+struct Recording {
+    output: Output,
+    path: PathBuf,
+    started: Instant,
+}
+
+struct Streaming {
+    output: Output,
+    _service: Service,
+    started: Instant,
+}
+
+/// Datos de la transmision para mostrar (como stream_stats de Python).
+pub struct StreamStats {
+    pub dropped: i32,
+    pub congestion: f64,
+    pub reconnecting: bool,
+}
+
 pub struct Engine {
+    // las salidas van primero: se sueltan antes que los encoders y todo lo demas
+    rec: Option<Recording>,
+    stream: Option<Streaming>,
+    aencs: HashMap<u32, AudioEncoder>,
+    venc: Option<VideoEncoder>,
+    config: Config,
+    available_outputs: Vec<String>,
     status: EngineStatus,
     model: Model,
     canvas: (u32, u32),
@@ -144,9 +171,15 @@ impl Engine {
 
     fn with(obs: Option<Obs>, status: EngineStatus) -> Engine {
         Engine {
+            rec: None,
+            stream: None,
+            aencs: HashMap::new(),
+            venc: None,
+            config: Config::default(),
+            available_outputs: vec![],
             status,
             model: Model::default(),
-            canvas: (VIDEO.width, VIDEO.height),
+            canvas: (1280, 720),
             available_inputs: vec![],
             available_transitions: vec![],
             extra_types: vec![],
@@ -170,11 +203,22 @@ impl Engine {
 
     /// Inicia libobs, carga los plugins y deja listo el canal de salida con una transicion (fundido, o corte).
     pub fn start(obs_dir: &Path) -> Engine {
-        let obs = match Obs::start(obs_dir, &VIDEO) {
+        Engine::start_with(obs_dir, Config::default())
+    }
+
+    /// Inicia con la resolucion y los cuadros por segundo de la configuracion.
+    pub fn start_with(obs_dir: &Path, config: Config) -> Engine {
+        let (w, h) = config.size();
+        let video = VideoSettings { fps: config.fps.clamp(1, 120), width: w, height: h };
+        let obs = match Obs::start(obs_dir, &video) {
             Ok(o) => o,
             Err(e) => return Engine::with(None, EngineStatus::Failed(e)),
         };
         let mut e = Engine::with(Some(obs.clone()), EngineStatus::Running { version: obs.version().to_string() });
+        e.canvas = (w, h);
+        e.master_volume = 1.0;
+        e.config = config;
+        e.available_outputs = obs.output_types();
         e.failed_modules = obs.load_modules(obs_dir);
         e.available_inputs = obs.input_types();
         e.available_transitions = obs.transition_types();
@@ -182,8 +226,10 @@ impl Engine {
         e.master_tap = Some(MixTap::attach(&obs, 0));
         e.bus_taps = [1usize, 2].iter().map(|&b| (b, MixTap::attach(&obs, b))).collect();
         e.register_extra_types();
-        let first = if e.transition_ok("fade") { "fade" } else { "cut" };
-        if let Err(err) = e.use_transition(first) {
+        let want = e.config.transition.clone();
+        let first = if e.transition_ok(&want) { want.as_str() } else if e.transition_ok("fade") { "fade" } else { "cut" };
+        let first = first.to_string();
+        if let Err(err) = e.use_transition(&first) {
             e.status = EngineStatus::Failed(err);
         }
         e
@@ -989,6 +1035,165 @@ impl Engine {
     }
 }
 
+// ---- grabar y transmitir -----------------------------------------------------------------------
+impl Engine {
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    /// Cambia la configuracion. La resolucion y los cuadros por segundo se aplican al iniciar de nuevo.
+    pub fn set_config(&mut self, c: Config) {
+        self.config = c;
+    }
+
+    pub fn recording(&self) -> bool {
+        self.rec.is_some()
+    }
+    pub fn streaming(&self) -> bool {
+        self.stream.is_some()
+    }
+    pub fn rec_elapsed(&self) -> Option<u64> {
+        self.rec.as_ref().map(|r| r.started.elapsed().as_secs())
+    }
+    pub fn stream_elapsed(&self) -> Option<u64> {
+        self.stream.as_ref().map(|r| r.started.elapsed().as_secs())
+    }
+    pub fn rec_path(&self) -> Option<&Path> {
+        self.rec.as_ref().map(|r| r.path.as_path())
+    }
+    /// Bytes escritos por la grabacion (para ver que de verdad avanza).
+    pub fn rec_bytes(&self) -> u64 {
+        self.rec.as_ref().map_or(0, |r| r.output.total_bytes())
+    }
+
+    pub fn stream_stats(&self) -> Option<StreamStats> {
+        self.stream.as_ref().map(|s| StreamStats { dropped: s.output.frames_dropped(), congestion: s.output.congestion(), reconnecting: s.output.reconnecting() })
+    }
+
+    /// Un solo encoder de video para grabar y transmitir (menos CPU).
+    fn ensure_encoders(&mut self) -> Result<(), String> {
+        if self.venc.is_some() {
+            return Ok(());
+        }
+        let obs = self.obs()?.clone();
+        if !obs.encoder_types().iter().any(|t| t == "obs_x264") {
+            return Err("No se encontró el encoder de video (x264) en el motor.".into());
+        }
+        let st = Settings::new(&obs);
+        st.set_str("rate_control", "CBR")?;
+        st.set_int("bitrate", self.config.video_bitrate as i64)?;
+        st.set_int("keyint_sec", 2)?;
+        st.set_str("preset", "veryfast")?;
+        st.set_str("profile", "high")?;
+        self.venc = Some(VideoEncoder::create(&obs, "obs_x264", "adv_video", &st)?);
+        Ok(())
+    }
+
+    /// Encoder de audio de una mezcla: si grabacion y transmision usan la misma mezcla, comparten encoder.
+    fn ensure_audio_encoder(&mut self, bus: u32) -> Result<(), String> {
+        if self.aencs.contains_key(&bus) {
+            return Ok(());
+        }
+        let obs = self.obs()?.clone();
+        let st = Settings::new(&obs);
+        st.set_int("bitrate", self.config.audio_bitrate as i64)?;
+        self.aencs.insert(bus, AudioEncoder::create(&obs, "ffmpeg_aac", &format!("adv_audio_{bus}"), &st, bus as usize)?);
+        Ok(())
+    }
+
+    fn release_encoders_if_idle(&mut self) {
+        if self.rec.is_none() && self.stream.is_none() {
+            self.aencs.clear();
+            self.venc = None;
+        }
+    }
+
+    pub fn start_recording(&mut self) -> Result<PathBuf, String> {
+        if self.rec.is_some() {
+            return Err("Ya se está grabando.".into());
+        }
+        let obs = self.obs()?.clone();
+        let folder = if self.config.record_dir.trim().is_empty() { home_dir().join("Videos") } else { PathBuf::from(self.config.record_dir.trim()) };
+        std::fs::create_dir_all(&folder).map_err(|e| format!("No se pudo crear la carpeta de grabación {}: {e}", folder.display()))?;
+        let path = folder.join(record_file_name(&chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string()));
+        let bus = valid_bus(self.config.rec_bus);
+        self.ensure_encoders()?;
+        let r = (|| -> Result<Output, String> {
+            self.ensure_audio_encoder(bus)?;
+            let st = Settings::new(&obs);
+            st.set_str("path", &path.to_string_lossy())?;
+            let out = Output::create(&obs, record_output_id(&self.available_outputs), "adv_rec", Some(&st))?;
+            out.set_video_encoder(self.venc.as_ref().unwrap());
+            out.set_audio_encoder(&self.aencs[&bus]);
+            out.start().map_err(|e| if e.is_empty() { "No se pudo iniciar la grabación.".to_string() } else { e })?;
+            Ok(out)
+        })();
+        match r {
+            Ok(output) => {
+                self.rec = Some(Recording { output, path: path.clone(), started: Instant::now() });
+                Ok(path)
+            }
+            Err(e) => {
+                self.release_encoders_if_idle();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn stop_recording(&mut self) {
+        if let Some(r) = self.rec.take() {
+            r.output.stop(10_000);
+        }
+        self.release_encoders_if_idle();
+    }
+
+    pub fn start_stream(&mut self) -> Result<(), String> {
+        if self.stream.is_some() {
+            return Err("Ya se está transmitiendo.".into());
+        }
+        let (url, key) = (self.config.stream_url.trim().to_string(), self.config.stream_key.trim().to_string());
+        let plan = stream_plan(&url, &key, &self.available_outputs)?;
+        let obs = self.obs()?.clone();
+        let bus = valid_bus(self.config.stream_bus);
+        self.ensure_encoders()?;
+        let r = (|| -> Result<(Output, Service), String> {
+            self.ensure_audio_encoder(bus)?;
+            let ss = Settings::new(&obs);
+            ss.set_str("server", &url)?;
+            ss.set_str("key", &key)?;
+            let service = Service::create(&obs, "rtmp_custom", "adv_service", &ss)?;
+            let out = Output::create(&obs, plan.output_id, "adv_stream", None)?;
+            out.set_video_encoder(self.venc.as_ref().unwrap());
+            out.set_audio_encoder(&self.aencs[&bus]);
+            out.set_service(&service);
+            out.set_reconnect(20, 10);
+            out.start().map_err(|e| if e.is_empty() { "No se pudo iniciar la transmisión.".to_string() } else { e })?;
+            Ok((out, service))
+        })();
+        match r {
+            Ok((output, service)) => {
+                self.stream = Some(Streaming { output, _service: service, started: Instant::now() });
+                Ok(())
+            }
+            Err(e) => {
+                self.release_encoders_if_idle();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn stop_stream(&mut self) {
+        if let Some(s) = self.stream.take() {
+            s.output.stop(10_000);
+        }
+        self.release_encoders_if_idle();
+    }
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
 fn place(item: &SceneItem, tr: &Transform, canvas: (u32, u32)) {
     item.set_alignment(0);
     match tr.placement(canvas) {
@@ -1011,6 +1216,10 @@ impl Drop for Engine {
         if let Some(d) = &self.preview_display {
             d.set_source(None);
         }
+        self.rec = None; // detiene y suelta las salidas antes que los encoders y todo lo demas
+        self.stream = None;
+        self.aencs.clear();
+        self.venc = None;
         self.master_tap = None; // los medidores dejan de recibir audio antes de soltar nada
         self.bus_taps.clear();
         if let Some(o) = &self.obs {

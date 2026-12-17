@@ -1,7 +1,9 @@
 //! ADV Core: estado y reglas de ADV Studio. No dibuja; habla con libobs solo por obs-ffi.
+pub mod config;
 pub mod engine;
 pub mod mixer;
 pub mod model;
+pub mod outputs;
 pub mod project;
 pub mod transform;
 pub mod types;

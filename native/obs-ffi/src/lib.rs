@@ -34,6 +34,8 @@ pub(crate) struct Vec2 {
 }
 
 mod audio;
+mod outputs;
+pub use outputs::*;
 mod objects;
 pub use audio::*;
 pub use objects::*;
@@ -159,6 +161,33 @@ struct Api {
     source_enabled: unsafe extern "C" fn(*mut c_void) -> bool,
     enum_filter_types: unsafe extern "C" fn(usize, *mut *const c_char) -> bool,
     set_monitoring_device: unsafe extern "C" fn(*const c_char, *const c_char) -> bool,
+    // salidas (ver outputs.rs)
+    get_video: unsafe extern "C" fn() -> *mut c_void,
+    get_audio: unsafe extern "C" fn() -> *mut c_void,
+    video_encoder_create: unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void, *mut c_void) -> *mut c_void,
+    audio_encoder_create: unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void, usize, *mut c_void) -> *mut c_void,
+    encoder_release: unsafe extern "C" fn(*mut c_void),
+    encoder_set_video: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    encoder_set_audio: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    service_create: unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void, *mut c_void) -> *mut c_void,
+    service_release: unsafe extern "C" fn(*mut c_void),
+    output_create: unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void, *mut c_void) -> *mut c_void,
+    output_release: unsafe extern "C" fn(*mut c_void),
+    output_start: unsafe extern "C" fn(*mut c_void) -> bool,
+    output_stop: unsafe extern "C" fn(*mut c_void),
+    output_force_stop: unsafe extern "C" fn(*mut c_void),
+    output_active: unsafe extern "C" fn(*mut c_void) -> bool,
+    output_set_video_encoder: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    output_set_audio_encoder: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
+    output_set_service: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    output_last_error: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+    output_frames_dropped: unsafe extern "C" fn(*mut c_void) -> i32,
+    output_total_bytes: unsafe extern "C" fn(*mut c_void) -> u64,
+    output_congestion: unsafe extern "C" fn(*mut c_void) -> f64,
+    output_set_reconnect: unsafe extern "C" fn(*mut c_void, i32, i32),
+    output_reconnecting: unsafe extern "C" fn(*mut c_void) -> bool,
+    enum_output_types: unsafe extern "C" fn(usize, *mut *const c_char) -> bool,
+    enum_encoder_types: unsafe extern "C" fn(usize, *mut *const c_char) -> bool,
     active_fps: unsafe extern "C" fn() -> f64,
     average_frame_time_ns: unsafe extern "C" fn() -> u64,
     total_frames: unsafe extern "C" fn() -> u32,
@@ -297,6 +326,32 @@ impl Obs {
             source_enabled: sym!("obs_source_enabled"),
             enum_filter_types: sym!("obs_enum_filter_types"),
             set_monitoring_device: sym!("obs_set_audio_monitoring_device"),
+            get_video: sym!("obs_get_video"),
+            get_audio: sym!("obs_get_audio"),
+            video_encoder_create: sym!("obs_video_encoder_create"),
+            audio_encoder_create: sym!("obs_audio_encoder_create"),
+            encoder_release: sym!("obs_encoder_release"),
+            encoder_set_video: sym!("obs_encoder_set_video"),
+            encoder_set_audio: sym!("obs_encoder_set_audio"),
+            service_create: sym!("obs_service_create"),
+            service_release: sym!("obs_service_release"),
+            output_create: sym!("obs_output_create"),
+            output_release: sym!("obs_output_release"),
+            output_start: sym!("obs_output_start"),
+            output_stop: sym!("obs_output_stop"),
+            output_force_stop: sym!("obs_output_force_stop"),
+            output_active: sym!("obs_output_active"),
+            output_set_video_encoder: sym!("obs_output_set_video_encoder"),
+            output_set_audio_encoder: sym!("obs_output_set_audio_encoder"),
+            output_set_service: sym!("obs_output_set_service"),
+            output_last_error: sym!("obs_output_get_last_error"),
+            output_frames_dropped: sym!("obs_output_get_frames_dropped"),
+            output_total_bytes: sym!("obs_output_get_total_bytes"),
+            output_congestion: sym!("obs_output_get_congestion"),
+            output_set_reconnect: sym!("obs_output_set_reconnect_settings"),
+            output_reconnecting: sym!("obs_output_reconnecting"),
+            enum_output_types: sym!("obs_enum_output_types"),
+            enum_encoder_types: sym!("obs_enum_encoder_types"),
             active_fps: sym!("obs_get_active_fps"),
             average_frame_time_ns: sym!("obs_get_average_frame_time_ns"),
             total_frames: sym!("obs_get_total_frames"),
@@ -406,6 +461,27 @@ impl Obs {
         loop {
             let mut id: *const c_char = null();
             if !unsafe { (self.0.api.enum_filter_types)(i, &mut id) } {
+                return out;
+            }
+            if !id.is_null() {
+                out.push(unsafe { CStr::from_ptr(id) }.to_string_lossy().into_owned());
+            }
+            i += 1;
+        }
+    }
+
+    /// Ids de salidas (grabacion, transmision...) y de encoders que libobs tiene registrados.
+    pub fn output_types(&self) -> Vec<String> {
+        self.enum_ids(self.0.api.enum_output_types)
+    }
+    pub fn encoder_types(&self) -> Vec<String> {
+        self.enum_ids(self.0.api.enum_encoder_types)
+    }
+    fn enum_ids(&self, f: unsafe extern "C" fn(usize, *mut *const c_char) -> bool) -> Vec<String> {
+        let (mut out, mut i) = (vec![], 0);
+        loop {
+            let mut id: *const c_char = null();
+            if !unsafe { f(i, &mut id) } {
                 return out;
             }
             if !id.is_null() {
