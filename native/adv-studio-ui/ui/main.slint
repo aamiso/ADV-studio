@@ -161,6 +161,24 @@ export component MainWindow inherits Window {
     callback filter-down();
     callback filter-toggle();
     callback filter-apply(string);
+    in property <bool> recording;
+    in property <bool> streaming;
+    in property <string> rec-text;
+    in property <string> stream-text;
+    in-out property <bool> config-open;
+    in-out property <string> cfg-dir;
+    in-out property <string> cfg-url;
+    in-out property <string> cfg-key;
+    in-out property <string> cfg-vbitrate;
+    in-out property <string> cfg-abitrate;
+    in-out property <string> cfg-res;
+    in-out property <int> cfg-rec-bus;
+    in-out property <int> cfg-stream-bus;
+    callback toggle-record();
+    callback toggle-stream();
+    callback open-config();
+    callback save-config();
+    callback close-config();
     callback video-pressed(string, int);
     callback scene-clicked(int);
     callback new-scene();
@@ -213,8 +231,8 @@ export component MainWindow inherits Window {
                 Chip { text: root.scene-name; }
                 Text { text: root.engine-text; color: root.engine-ok ? #34d399 : #fbbf24; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 Chip { text: "v" + root.app-version; }
-                Btn { text: "Grabar"; width: 90px; }
-                Btn { text: "Transmitir"; width: 110px; }
+                Btn { text: root.recording ? "Detener " + root.rec-text : "Grabar"; width: 140px; enabled: root.video-active; active: root.recording; clicked => { root.toggle-record(); } }
+                Btn { text: root.streaming ? "Detener " + root.stream-text : "Transmitir"; width: 150px; enabled: root.video-active; active: root.streaming; clicked => { root.toggle-stream(); } }
             }
         }
         Rectangle { height: 1px; background: #ffffff5f; }
@@ -280,7 +298,7 @@ export component MainWindow inherits Window {
                                 Btn { text: "Multiview"; width: 100px; }
                                 Btn { text: "Herramientas"; width: 120px; }
                                 Rectangle { horizontal-stretch: 1; }
-                                Btn { text: "Configuracion"; width: 120px; }
+                                Btn { text: "Configuracion"; width: 120px; enabled: true; clicked => { root.open-config(); } }
                             }
                         }
                     }
@@ -290,8 +308,8 @@ export component MainWindow inherits Window {
             Glass {
                 width: 330px;
                 VerticalLayout { padding: 12px; spacing: 8px;
-                    Text { text: root.filter-input >= 0 ? "FILTROS: " + root.filter-input-name : "MEZCLADOR DE AUDIO"; color: #aab0bf; font-size: 11px; font-weight: 700; overflow: elide; }
-                    if root.filter-input < 0 : VerticalLayout { spacing: 8px; vertical-stretch: 1;
+                    Text { text: root.config-open ? "CONFIGURACION" : (root.filter-input >= 0 ? "FILTROS: " + root.filter-input-name : "MEZCLADOR DE AUDIO"); color: #aab0bf; font-size: 11px; font-weight: 700; overflow: elide; }
+                    if root.filter-input < 0 && !root.config-open : VerticalLayout { spacing: 8px; vertical-stretch: 1;
                         Strip { master: true; name: "Master"; volume: root.master-volume; level: root.master-level;
                             volume-changed(v) => { root.master-volume-changed(v); } }
                         HorizontalLayout { spacing: 6px;
@@ -319,7 +337,30 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if root.filter-input >= 0 : VerticalLayout { spacing: 6px; vertical-stretch: 1;
+                    if root.config-open : VerticalLayout { spacing: 4px; vertical-stretch: 1;
+                        Text { text: "Carpeta de grabacion"; color: #aab0bf; font-size: 11px; }
+                        LineEdit { text <=> root.cfg-dir; }
+                        Text { text: "Servidor de transmision (rtmp://, rtmps:// o srt://)"; color: #aab0bf; font-size: 11px; }
+                        LineEdit { text <=> root.cfg-url; }
+                        Text { text: "Clave de transmision"; color: #aab0bf; font-size: 11px; }
+                        LineEdit { text <=> root.cfg-key; input-type: password; }
+                        HorizontalLayout { spacing: 6px;
+                            VerticalLayout { Text { text: "Video kbps"; color: #aab0bf; font-size: 11px; } LineEdit { text <=> root.cfg-vbitrate; } }
+                            VerticalLayout { Text { text: "Audio kbps"; color: #aab0bf; font-size: 11px; } LineEdit { text <=> root.cfg-abitrate; } }
+                        }
+                        Text { text: "Resolucion (se aplica al reiniciar)"; color: #aab0bf; font-size: 11px; }
+                        LineEdit { text <=> root.cfg-res; }
+                        HorizontalLayout { spacing: 6px;
+                            VerticalLayout { Text { text: "Mezcla de grabacion"; color: #aab0bf; font-size: 11px; } ComboBox { model: ["Master", "A", "B"]; current-index <=> root.cfg-rec-bus; } }
+                            VerticalLayout { Text { text: "Mezcla de transmision"; color: #aab0bf; font-size: 11px; } ComboBox { model: ["Master", "A", "B"]; current-index <=> root.cfg-stream-bus; } }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout { spacing: 6px;
+                            Btn { text: "Guardar"; height: 30px; enabled: true; clicked => { root.save-config(); } }
+                            Btn { text: "Cerrar"; height: 30px; enabled: true; clicked => { root.close-config(); } }
+                        }
+                    }
+                    if root.filter-input >= 0 && !root.config-open : VerticalLayout { spacing: 6px; vertical-stretch: 1;
                         Text { visible: root.filters.length == 0; height: self.visible ? 18px : 0px; text: "Este input no tiene filtros."; color: #6c7384; font-size: 12px; }
                         for r in root.filters : ListRow { text: r.text; on: r.id == root.selected-filter; clicked => { root.filter-select(r.id); } }
                         HorizontalLayout { spacing: 4px;

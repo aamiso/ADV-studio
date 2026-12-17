@@ -8,7 +8,7 @@ mod diag;
 mod native_view;
 mod video;
 
-use adv_core::Engine;
+use adv_core::{config, Engine};
 use adv_core::mixer::{meter_fraction, FLOOR_DB};
 use slint::{Model, ModelRc, VecModel};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -58,12 +58,18 @@ fn main() -> Result<(), slint::PlatformError> {
     let value = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1).cloned());
     let auto = flag("--auto-exit"); // diagnostico de CI: clics reales, redimensiona, verifica y sale
     let bench: Option<u64> = value("--bench").and_then(|v| v.parse().ok()); // N segundos de medicion
+    // CI (--auto-exit) no toca la configuracion del usuario: arranca limpio y no guarda
+    let (cfg, project, note) = if flag("--auto-exit") { Default::default() } else { config::load(&config::config_path(), &config::python_config_path()) };
     let mut eng = match value("--obs-dir").or_else(|| std::env::var("OBS_BIN").ok()) {
-        Some(d) => Engine::start(&PathBuf::from(d)),
+        Some(d) => Engine::start_with(&PathBuf::from(d), cfg),
         None => Engine::not_started(),
     };
-    let mut startup_msg = String::new();
+    let mut startup_msg = note.unwrap_or_default();
     if eng.status().running() {
+        let problems = eng.import_project(&project);
+        if !problems.is_empty() {
+            startup_msg = format!("No se pudo restaurar: {}", problems.join("; "));
+        }
         if let Err(e) = eng.ensure_default_scene() {
             startup_msg = format!("No se pudo crear la escena inicial: {e}");
         }
@@ -166,6 +172,20 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_master_level(meter_fraction(l.master));
             ui.set_bus_a_level(meter_fraction(l.buses[0]));
             ui.set_bus_b_level(meter_fraction(l.buses[1]));
+            ui.set_recording(e.recording());
+            ui.set_streaming(e.streaming());
+            ui.set_rec_text(clock(e.rec_elapsed()).into());
+            ui.set_stream_text(clock(e.stream_elapsed()).into());
+        });
+    }
+    // guarda cada 15 s lo que cambio (la version Python guarda en cada cambio); en CI no se guarda
+    let autosave = Timer::default();
+    if running && !auto {
+        let engine = engine.clone();
+        autosave.start(TimerMode::Repeated, Duration::from_secs(15), move || {
+            if let Err(m) = save_now(&engine.borrow()) {
+                eprintln!("{m}");
+            }
         });
     }
     let sampler = Timer::default();
@@ -188,7 +208,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Cierre ordenado: pantallas -> ventanas -> interfaz -> motor (obs_shutdown al soltar la ultima copia)
     views.borrow_mut().take();
-    drop((driver, sampler, meters));
+    drop((driver, sampler, meters, autosave));
+    if running && !auto {
+        if let Err(m) = save_now(&engine.borrow()) {
+            eprintln!("{m}");
+        }
+    }
     drop(ui);
     println!("UI_CLOSING engine_refs={}", Rc::strong_count(&engine));
     match Rc::try_unwrap(engine) {
@@ -282,6 +307,57 @@ fn wire(ui: &MainWindow, engine: &Eng, type_keys: &Rc<Vec<String>>) {
         let s = cur(e).ok_or("-".to_string())?;
         let v = e.model().scene(s).and_then(|s| s.entries.iter().find(|x| x.eid == id as u32)).map_or(false, |x| x.locked);
         e.scene_set_locked(s, id as u32, !v)
+    });
+    // ---- grabar, transmitir y configuracion ----
+    act!(on_toggle_record, |e| if e.recording() { e.stop_recording(); Ok(()) } else { e.start_recording().map(|_| ()) });
+    act!(on_toggle_stream, |e| if e.streaming() { e.stop_stream(); Ok(()) } else { e.start_stream() });
+    ui.on_open_config({
+        let (weak, engine) = (ui.as_weak(), Rc::downgrade(engine));
+        move || {
+            let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+            let e = engine.borrow();
+            let c = e.config();
+            ui.set_cfg_dir(c.record_dir.clone().into());
+            ui.set_cfg_url(c.stream_url.clone().into());
+            ui.set_cfg_key(c.stream_key.clone().into());
+            ui.set_cfg_vbitrate(c.video_bitrate.to_string().into());
+            ui.set_cfg_abitrate(c.audio_bitrate.to_string().into());
+            ui.set_cfg_res(c.resolution.clone().into());
+            ui.set_cfg_rec_bus(c.rec_bus.min(2) as i32);
+            ui.set_cfg_stream_bus(c.stream_bus.min(2) as i32);
+            ui.set_message("".into());
+            ui.set_config_open(true);
+        }
+    });
+    ui.on_close_config({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_config_open(false);
+            }
+        }
+    });
+    ui.on_save_config({
+        let (weak, engine) = (ui.as_weak(), Rc::downgrade(engine));
+        move || {
+            let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+            let r = (|| -> Result<(), String> {
+                let num = |s: slint::SharedString, what: &str| s.trim().parse::<u32>().ok().filter(|n| *n > 0).ok_or(format!("{what} debe ser un numero mayor que 0."));
+                let mut e = engine.borrow_mut();
+                let mut c = e.config().clone();
+                c.record_dir = ui.get_cfg_dir().trim().into();
+                c.stream_url = ui.get_cfg_url().trim().into();
+                c.stream_key = ui.get_cfg_key().trim().into();
+                c.video_bitrate = num(ui.get_cfg_vbitrate(), "El bitrate de video")?;
+                c.audio_bitrate = num(ui.get_cfg_abitrate(), "El bitrate de audio")?;
+                c.resolution = ui.get_cfg_res().trim().into();
+                c.rec_bus = ui.get_cfg_rec_bus() as u32;
+                c.stream_bus = ui.get_cfg_stream_bus() as u32;
+                e.set_config(c);
+                save_now(&e)
+            })();
+            ui.set_message(r.err().unwrap_or_default().into());
+        }
     });
     // ---- mezclador ----
     act!(on_mute_toggled, |e, id| { let m = !e.input_muted(id as u32); e.set_muted(id as u32, m) });
@@ -420,7 +496,27 @@ fn selftest(ui: &MainWindow, engine: &Eng, keys: &[String]) -> Result<(), String
     ui.invoke_filter_remove();
     ensure(ui.get_filters().row_count() == 0, "quitar filtro")?;
     ui.invoke_close_filters();
+    // grabar y transmitir desde los botones
+    ui.invoke_toggle_stream();
+    ensure(ui.get_message().starts_with("Falta la clave") && !engine.borrow().streaming(), &format!("transmitir sin clave: {}", ui.get_message()))?;
+    ui.invoke_toggle_record();
+    ensure(engine.borrow().recording(), &format!("grabar: {}", ui.get_message()))?;
+    let file = engine.borrow().rec_path().map(|p| p.to_path_buf()).ok_or("sin ruta de grabacion")?;
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    ui.invoke_toggle_record();
+    ensure(!engine.borrow().recording(), "detener grabacion")?;
+    ensure(std::fs::metadata(&file).map_or(false, |m| m.len() > 1000), "archivo de grabacion vacio")?;
+    let _ = std::fs::remove_file(&file);
     ui.invoke_input_remove(id);
     ensure(ui.get_strips().row_count() == 0, "quitar input")?;
     Ok(())
+}
+
+fn clock(secs: Option<u64>) -> String {
+    secs.map_or(String::new(), |s| format!("{:02}:{:02}", s / 60, s % 60))
+}
+
+/// Guarda configuracion y proyecto de forma atomica en la carpeta de esta app (no toca la de Python).
+fn save_now(e: &Engine) -> Result<(), String> {
+    config::save(&config::config_path(), e.config(), &e.export_project()).map_err(|m| format!("No se pudo guardar: {m}"))
 }
