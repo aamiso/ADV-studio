@@ -1,10 +1,11 @@
 //! El motor: el modelo de escenas/inputs (model.rs) unido a los objetos reales de libobs (obs-ffi).
 //! Cada operacion valida con el modelo primero y despues toca libobs; si algo falla, el modelo no cambia.
+use crate::mixer::{self, clamp_mask, db_of, decay, gain_of, monitor_wants, post_fader, FLOOR_DB, ROUTE_DEFAULT};
 use crate::model::Model;
 use crate::project::{InputJson, ItemJson, Project, SceneJson};
 use crate::transform::{Placement, Transform};
 use crate::types::{input_type, is_tool, resolve_kind, INPUT_TYPES, TRANSITIONS};
-use obs_ffi::{Display, DisplayMode, Obs, Scene, SceneItem, Settings, Source, Stats, Transition, VideoSettings};
+use obs_ffi::{Filter, LevelTap, MixTap, Display, DisplayMode, Obs, Scene, SceneItem, Settings, Source, Stats, Transition, VideoSettings};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -53,7 +54,53 @@ struct ExtraType {
 }
 
 /// Lo que libobs tiene de un input: su fuente y (si es video) su propia escena de un elemento, o su canal de audio.
+/// Estado de audio de un input con sonido (volumen, silencio, solo, mono, buses, medidor).
+struct AudioState {
+    tap: Option<LevelTap>, // primero: se suelta antes que la fuente
+    vol: f64,
+    enabled: bool,
+    buses: u32,
+    saved_buses: Option<u32>,
+    mono: bool,
+    solo: bool,
+    gain: f32,
+    level_db: f32,
+}
+
+struct FilterHandle {
+    filter: Filter,
+    name: String,
+}
+
+pub struct FilterInfo {
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+}
+
+pub struct Strip {
+    pub uid: u32,
+    pub name: String,
+    pub volume: f64,
+    pub muted: bool,
+    pub solo: bool,
+    pub mono: bool,
+    pub buses: u32,
+}
+
+/// Niveles en dB (ya despues del volumen) listos para dibujar.
+pub struct Levels {
+    pub inputs: Vec<(u32, f32)>,
+    pub master: f32,
+    pub buses: [f32; 2],
+}
+
+/// Cuanto baja el medidor por lectura.
+const METER_FALL_DB: f32 = 3.0;
+
 struct InputHandle {
+    audio: Option<AudioState>,
+    filters: Vec<FilterHandle>,
     source: Source,
     scene: Option<(Scene, SceneItem)>,
     channel: Option<u32>,
@@ -80,6 +127,13 @@ pub struct Engine {
     active_transition: Option<String>,
     preview_display: Option<Rc<Display>>,
     failed_modules: Vec<(String, String)>,
+    master_volume: f64,
+    master_listen: bool,
+    monitoring_ok: bool,
+    master_tap: Option<MixTap>,
+    bus_taps: Vec<(usize, MixTap)>, // mezclas A (1) y B (2)
+    master_db: f32,
+    bus_db: [f32; 2],
     obs: Option<Obs>, // siempre el ultimo campo
 }
 
@@ -103,6 +157,13 @@ impl Engine {
             active_transition: None,
             preview_display: None,
             failed_modules: vec![],
+            master_volume: 1.0,
+            master_listen: false,
+            monitoring_ok: false,
+            master_tap: None,
+            bus_taps: vec![],
+            master_db: FLOOR_DB,
+            bus_db: [FLOOR_DB; 2],
             obs,
         }
     }
@@ -117,6 +178,9 @@ impl Engine {
         e.failed_modules = obs.load_modules(obs_dir);
         e.available_inputs = obs.input_types();
         e.available_transitions = obs.transition_types();
+        e.monitoring_ok = obs.set_monitoring_device("Default", "default");
+        e.master_tap = Some(MixTap::attach(&obs, 0));
+        e.bus_taps = [1usize, 2].iter().map(|&b| (b, MixTap::attach(&obs, b))).collect();
         e.register_extra_types();
         let first = if e.transition_ok("fade") { "fade" } else { "cut" };
         if let Err(err) = e.use_transition(first) {
@@ -246,7 +310,13 @@ impl Engine {
             }
             let s = Settings::from_json(&obs, &st.to_string())?;
             let source = Source::create(&obs, &kind, &format!("{} [{uid}]", inp.name), Some(&s))?;
-            let mut h = InputHandle { source, scene: None, channel: None, transform: Transform::default(), extra: Map::new() };
+            let mut h = InputHandle { audio: None, filters: vec![], source, scene: None, channel: None, transform: Transform::default(), extra: Map::new() };
+            if !video || kind == "dshow_input" || obs.source_flags(&kind) & 2 != 0 {
+                h.source.set_audio_mixers(ROUTE_DEFAULT); // cada fuente nueva va solo al Master
+                let tap = LevelTap::attach(&obs, &h.source).map_err(|e| eprintln!("no se pudo medir {}: {e}", inp.name)).ok();
+                h.audio = Some(AudioState { tap, vol: 1.0, enabled: true, buses: ROUTE_DEFAULT, saved_buses: None, mono: false, solo: false, gain: gain_of(1.0, self.master_volume, false), level_db: FLOOR_DB });
+                h.source.set_volume(gain_of(1.0, self.master_volume, false));
+            }
             if video {
                 let mut sc = Scene::create_private(&obs, &format!("escena {uid}"))?;
                 let item = sc.add(&h.source)?;
@@ -264,6 +334,7 @@ impl Engine {
         match result {
             Ok(h) => {
                 self.inputs.insert(uid, h);
+                self.sync_monitoring();
                 Ok(uid)
             }
             Err(e) => {
@@ -374,6 +445,7 @@ impl Engine {
             Ok(item) => {
                 self.scenes.get_mut(&scene).unwrap().items.insert(eid, item);
                 self.selected = Some((scene, eid));
+                self.sync_monitoring();
                 Ok(eid)
             }
             Err(e) => {
@@ -389,6 +461,7 @@ impl Engine {
         if self.selected == Some((scene, eid)) {
             self.selected = None;
         }
+        self.sync_monitoring();
         Ok(())
     }
 
@@ -410,6 +483,7 @@ impl Engine {
         if let Some(it) = self.scenes.get(&scene).and_then(|h| h.items.get(&eid)) {
             it.set_visible(on);
         }
+        self.sync_monitoring();
         Ok(())
     }
 
@@ -458,6 +532,7 @@ impl Engine {
             t.set(&h.scene);
         }
         self.model.program = Some(scene);
+        self.sync_monitoring();
         Ok(())
     }
 
@@ -479,6 +554,7 @@ impl Engine {
         }
         self.model.take();
         self.show_preview();
+        self.sync_monitoring();
         Ok(true)
     }
 
@@ -522,7 +598,19 @@ impl Engine {
             .filter_map(|i| {
                 let h = self.inputs.get(&i.uid)?;
                 let settings = serde_json::from_str(&h.source.settings_json()).unwrap_or(Value::Object(Map::new()));
-                Some(InputJson { type_key: i.type_key.clone(), name: Some(i.name.clone()), settings, transform: Some(h.transform.clone()), extra: h.extra.clone() })
+                let mut extra = h.extra.clone();
+                if let Some(a) = &h.audio {
+                    extra.insert("volume".into(), a.vol.into());
+                    extra.insert("muted".into(), h.source.muted().into());
+                    extra.insert("buses".into(), (if a.enabled { a.buses } else { a.saved_buses.unwrap_or(ROUTE_DEFAULT) }).into());
+                    extra.insert("mono".into(), a.mono.into());
+                    extra.insert("audio_enabled".into(), a.enabled.into());
+                } else {
+                    extra.insert("buses".into(), Value::Null);
+                }
+                let filters: Vec<Value> = h.filters.iter().map(|f| serde_json::json!({"kind": f.filter.kind, "name": f.name, "enabled": f.filter.enabled(), "settings": serde_json::from_str::<Value>(&f.filter.settings_json()).unwrap_or(Value::Null)})).collect();
+                extra.insert("filters".into(), filters.into());
+                Some(InputJson { type_key: i.type_key.clone(), name: Some(i.name.clone()), settings, transform: Some(h.transform.clone()), extra })
             })
             .collect();
         let scenes = self
@@ -534,19 +622,23 @@ impl Engine {
                 items: s.entries.iter().filter_map(|e| Some(ItemJson { input: *idx.get(&e.input)?, transform: Some(e.transform.clone()), visible: e.visible, locked: e.locked })).collect(),
             })
             .collect();
-        Project { inputs, scenes }
+        Project { inputs, scenes, schema: Some(2), master_volume: Some(self.master_volume) }
     }
 
     /// Recrea inputs y escenas guardados. Devuelve los avisos de lo que no se pudo restaurar.
     pub fn import_project(&mut self, p: &Project) -> Vec<String> {
         let mut problems = vec![];
         let mut map: HashMap<usize, u32> = HashMap::new();
+        if let Some(m) = p.master_volume {
+            self.set_master_volume(m);
+        }
         for (n, it) in p.inputs.iter().enumerate() {
             match self.add_input(&it.type_key, it.name.as_deref(), Some(&it.settings)) {
                 Ok(uid) => {
                     map.insert(n, uid);
+                    self.restore_audio(uid, it, p.schema.unwrap_or(1) >= 2, &mut problems);
                     if let Some(h) = self.inputs.get_mut(&uid) {
-                        h.extra = it.extra.clone();
+                        h.extra = it.extra.iter().filter(|(k, _)| !["volume", "muted", "buses", "mono", "audio_enabled", "filters"].contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
                         if let Some(tr) = &it.transform {
                             h.transform = tr.clone();
                             if let Some((_, item)) = &h.scene {
@@ -578,6 +670,325 @@ impl Engine {
     }
 }
 
+// ---- audio: volumen, silencio, solo, mono, buses, medidores, filtros -----------------------------
+impl Engine {
+    fn audio(&self, uid: u32) -> Result<&AudioState, String> {
+        self.inputs.get(&uid).and_then(|h| h.audio.as_ref()).ok_or_else(|| "Ese input no tiene audio.".to_string())
+    }
+
+    fn audio_mut(&mut self, uid: u32) -> Result<&mut AudioState, String> {
+        self.inputs.get_mut(&uid).and_then(|h| h.audio.as_mut()).ok_or_else(|| "Ese input no tiene audio.".to_string())
+    }
+
+    fn apply_volume(&mut self, uid: u32) {
+        let master = self.master_volume;
+        if let Some(h) = self.inputs.get_mut(&uid) {
+            let muted = h.source.muted();
+            if let Some(a) = h.audio.as_mut() {
+                a.gain = gain_of(a.vol, master, muted);
+                h.source.set_volume(a.gain);
+            }
+        }
+    }
+
+    pub fn master_volume(&self) -> f64 {
+        self.master_volume
+    }
+    pub fn master_listen(&self) -> bool {
+        self.master_listen
+    }
+    pub fn monitoring_available(&self) -> bool {
+        self.monitoring_ok
+    }
+    pub fn input_volume(&self, uid: u32) -> Option<f64> {
+        self.audio(uid).ok().map(|a| a.vol)
+    }
+    pub fn input_gain(&self, uid: u32) -> Option<f32> {
+        self.audio(uid).ok().map(|a| a.gain)
+    }
+    pub fn input_buses(&self, uid: u32) -> Option<u32> {
+        self.audio(uid).ok().map(|a| a.buses)
+    }
+    pub fn input_muted(&self, uid: u32) -> bool {
+        self.inputs.get(&uid).map_or(false, |h| h.source.muted())
+    }
+    pub fn input_monitoring(&self, uid: u32) -> bool {
+        self.inputs.get(&uid).map_or(false, |h| h.source.monitoring())
+    }
+    /// Lo que libobs tiene guardado de verdad (para comprobar que los controles llegaron al motor).
+    pub fn engine_audio_state(&self, uid: u32) -> Option<(f32, bool, bool, u32)> {
+        self.inputs.get(&uid).map(|h| (h.source.volume(), h.source.muted(), h.source.force_mono(), h.source.audio_mixers()))
+    }
+
+    pub fn set_input_volume(&mut self, uid: u32, v: f64) -> Result<(), String> {
+        self.audio_mut(uid)?.vol = v.clamp(0.0, 1.0);
+        self.apply_volume(uid);
+        Ok(())
+    }
+
+    pub fn set_master_volume(&mut self, v: f64) {
+        self.master_volume = v.clamp(0.0, 1.0);
+        let ids: Vec<u32> = self.inputs.iter().filter(|(_, h)| h.audio.as_ref().map_or(false, |a| a.enabled)).map(|(k, _)| *k).collect();
+        for u in ids {
+            self.apply_volume(u);
+        }
+    }
+
+    pub fn set_muted(&mut self, uid: u32, on: bool) -> Result<(), String> {
+        self.audio(uid)?;
+        self.inputs[&uid].source.set_muted(on);
+        self.apply_volume(uid); // silenciar tambien baja el volumen a 0: no se cuela por la transicion
+        self.sync_monitoring();
+        Ok(())
+    }
+
+    /// Mezcla izquierdo y derecho en uno solo: suena igual en los dos oidos.
+    pub fn set_mono(&mut self, uid: u32, on: bool) -> Result<(), String> {
+        self.audio_mut(uid)?.mono = on;
+        self.inputs[&uid].source.set_force_mono(on);
+        Ok(())
+    }
+
+    /// Solo: oir solo este canal por los audifonos. No cambia lo que se graba ni se transmite.
+    pub fn set_solo(&mut self, uid: u32, on: bool) -> Result<(), String> {
+        self.audio_mut(uid)?.solo = on;
+        self.sync_monitoring();
+        Ok(())
+    }
+
+    pub fn set_listen(&mut self, on: bool) {
+        self.master_listen = on;
+        self.sync_monitoring();
+    }
+
+    /// Manda (o quita) este canal a un bus: 0 = Master, 1 = A, 2 = B.
+    pub fn set_route(&mut self, uid: u32, bus: u32, on: bool) -> Result<(), String> {
+        let cur = self.audio(uid)?.buses;
+        self.set_buses(uid, mixer::set_route(cur, bus, on))
+    }
+
+    /// mascara: bit 0 = pista 1 ... bit 5 = pista 6. La grabacion y la transmision usan la pista 1.
+    pub fn set_buses(&mut self, uid: u32, mask: u32) -> Result<(), String> {
+        let m = clamp_mask(mask);
+        self.audio_mut(uid)?.buses = m;
+        self.inputs[&uid].source.set_audio_mixers(m);
+        Ok(())
+    }
+
+    /// Activa o quita el canal de audio de un input de video sin eliminar su video.
+    pub fn set_input_audio_enabled(&mut self, uid: u32, enabled: bool) -> Result<(), String> {
+        let video = self.model.input(uid).map_or(false, |i| i.video);
+        let cur = self.audio(uid).map_err(|_| "Solo se puede cambiar el audio de un input de video que tenga audio.".to_string())?.enabled;
+        if !video {
+            return Err("Solo se puede cambiar el audio de un input de video que tenga audio.".into());
+        }
+        if cur == enabled {
+            return Ok(());
+        }
+        let obs = self.obs()?.clone();
+        if !enabled {
+            let a = self.audio_mut(uid)?;
+            a.saved_buses = Some(a.buses);
+            a.enabled = false;
+            a.solo = false;
+            a.gain = 0.0;
+            a.tap = None; // suelta el medidor
+            a.level_db = FLOOR_DB;
+            self.set_buses(uid, 0)?;
+            let h = &self.inputs[&uid];
+            h.source.set_volume(0.0);
+            h.source.set_monitoring(false);
+        } else {
+            let tap = LevelTap::attach(&obs, &self.inputs[&uid].source).ok();
+            let a = self.audio_mut(uid)?;
+            a.enabled = true;
+            a.tap = tap;
+            let buses = a.saved_buses.take().unwrap_or(ROUTE_DEFAULT);
+            self.set_buses(uid, buses)?;
+            self.apply_volume(uid);
+        }
+        self.sync_monitoring();
+        Ok(())
+    }
+
+    /// Lo que escuchas es lo que sale: solo canales con sonido que van en la mezcla y no estan silenciados.
+    pub fn sync_monitoring(&mut self) {
+        let live = self.model.program_inputs();
+        let any_solo = self.inputs.values().any(|h| h.audio.as_ref().map_or(false, |a| a.enabled && a.solo));
+        for (uid, h) in &self.inputs {
+            let Some(a) = h.audio.as_ref().filter(|a| a.enabled) else { continue };
+            let video = self.model.input(*uid).map_or(false, |i| i.video);
+            let want = monitor_wants(any_solo, a.solo, self.master_listen, !video || live.contains(uid), h.source.muted());
+            if h.source.monitoring() != want {
+                h.source.set_monitoring(want);
+            }
+        }
+    }
+
+    /// Canales con sonido en el mezclador, en el orden de los inputs.
+    pub fn strips(&self) -> Vec<Strip> {
+        self.model
+            .inputs
+            .iter()
+            .filter_map(|i| {
+                let h = self.inputs.get(&i.uid)?;
+                let a = h.audio.as_ref().filter(|a| a.enabled)?;
+                Some(Strip { uid: i.uid, name: i.name.clone(), volume: a.vol, muted: h.source.muted(), solo: a.solo, mono: a.mono, buses: a.buses })
+            })
+            .collect()
+    }
+
+    /// Inputs de video que tienen audio: (uid, audio en el mezclador?).
+    pub fn video_audio_switches(&self) -> Vec<(u32, bool)> {
+        self.model.inputs.iter().filter(|i| i.video).filter_map(|i| Some((i.uid, self.inputs.get(&i.uid)?.audio.as_ref()?.enabled))).collect()
+    }
+
+    /// Una lectura de todos los medidores. Solo lee numeros atomicos: no espera al hilo de audio.
+    pub fn poll_levels(&mut self) -> Levels {
+        let mut inputs = vec![];
+        for (uid, h) in self.inputs.iter_mut() {
+            if let Some(a) = h.audio.as_mut() {
+                if let Some(t) = &a.tap {
+                    a.level_db = decay(a.level_db, post_fader(db_of(t.read()), a.gain), METER_FALL_DB);
+                    inputs.push((*uid, a.level_db));
+                }
+            }
+        }
+        if let Some(t) = &self.master_tap {
+            self.master_db = decay(self.master_db, db_of(t.read()), METER_FALL_DB);
+        }
+        for (b, t) in &self.bus_taps {
+            self.bus_db[b - 1] = decay(self.bus_db[b - 1], db_of(t.read()), METER_FALL_DB);
+        }
+        Levels { inputs, master: self.master_db, buses: self.bus_db }
+    }
+
+    /// Cuantas veces libobs entrego audio a cada medidor (diagnostico): (master, por input).
+    pub fn tap_calls(&self) -> (u64, Vec<(u32, u64)>) {
+        let m = self.master_tap.as_ref().map_or(0, |t| t.calls());
+        (m, self.inputs.iter().filter_map(|(u, h)| Some((*u, h.audio.as_ref()?.tap.as_ref()?.calls()))).collect())
+    }
+
+    // ---- filtros ----
+    /// Filtros que se pueden agregar a este input: (id, nombre). Audio para fuentes de audio, video para las de video.
+    pub fn filter_types(&self, uid: u32) -> Result<Vec<(String, String)>, String> {
+        let obs = self.obs()?;
+        let video = self.model.input(uid).ok_or("ese input ya no existe")?.video;
+        let want = if video { 1 } else { 2 };
+        let mut by_name: std::collections::BTreeMap<String, String> = Default::default();
+        let mut ids = obs.filter_types();
+        ids.sort();
+        for id in ids {
+            let f = obs.source_flags(&id);
+            if f & want != 0 && f & 256 == 0 {
+                // mismo nombre: gana la version mas nueva (_v2)
+                by_name.insert(obs.display_name(&id).unwrap_or_else(|| id.clone()), id);
+            }
+        }
+        Ok(by_name.into_iter().map(|(n, id)| (id, n)).collect())
+    }
+
+    fn handle(&self, uid: u32) -> Result<&InputHandle, String> {
+        self.inputs.get(&uid).ok_or_else(|| "ese input ya no existe".to_string())
+    }
+
+    pub fn list_filters(&self, uid: u32) -> Vec<FilterInfo> {
+        self.inputs.get(&uid).map_or(vec![], |h| h.filters.iter().map(|f| FilterInfo { name: f.name.clone(), kind: f.filter.kind.clone(), enabled: f.filter.enabled() }).collect())
+    }
+
+    pub fn add_filter(&mut self, uid: u32, kind: &str, name: Option<&str>) -> Result<(), String> {
+        let obs = self.obs()?.clone();
+        let label = name.map(String::from).or_else(|| obs.display_name(kind)).unwrap_or_else(|| kind.to_string());
+        let h = self.handle(uid)?;
+        let mut unique = label.clone();
+        let mut n = 2;
+        while h.filters.iter().any(|f| f.name == unique) {
+            unique = format!("{label} {n}");
+            n += 1;
+        }
+        let filter = Filter::create(&obs, kind, &unique, None)?;
+        h.source.add_filter(&filter);
+        self.inputs.get_mut(&uid).unwrap().filters.push(FilterHandle { filter, name: unique });
+        Ok(())
+    }
+
+    pub fn remove_filter(&mut self, uid: u32, idx: usize) -> Result<(), String> {
+        let h = self.inputs.get_mut(&uid).ok_or("ese input ya no existe")?;
+        if idx >= h.filters.len() {
+            return Err("ese filtro ya no existe".into());
+        }
+        let f = h.filters.remove(idx);
+        h.source.remove_filter(&f.filter);
+        Ok(())
+    }
+
+    /// delta -1 = subir, +1 = bajar. El orden final se lee de libobs, no se supone.
+    pub fn move_filter(&mut self, uid: u32, idx: usize, delta: i32) -> Result<(), String> {
+        let h = self.inputs.get_mut(&uid).ok_or("ese input ya no existe")?;
+        let f = h.filters.get(idx).ok_or("ese filtro ya no existe")?;
+        h.source.move_filter(&f.filter, if delta < 0 { 0 } else { 1 });
+        let names = h.source.filter_names();
+        h.filters.sort_by_key(|f| names.iter().position(|n| *n == f.name).unwrap_or(usize::MAX));
+        Ok(())
+    }
+
+    pub fn set_filter_enabled(&mut self, uid: u32, idx: usize, on: bool) -> Result<(), String> {
+        self.handle(uid)?.filters.get(idx).ok_or("ese filtro ya no existe")?.filter.set_enabled(on);
+        Ok(())
+    }
+
+    pub fn filter_settings(&self, uid: u32, idx: usize) -> Result<String, String> {
+        Ok(self.handle(uid)?.filters.get(idx).ok_or("ese filtro ya no existe")?.filter.settings_json())
+    }
+
+    /// Cambia ajustes del filtro (JSON con solo las claves a cambiar).
+    pub fn update_filter(&mut self, uid: u32, idx: usize, json: &str) -> Result<(), String> {
+        serde_json::from_str::<Value>(json).ok().filter(|v| v.is_object()).ok_or("Los ajustes deben ser un JSON como {\"db\": 6.0}.")?;
+        self.handle(uid)?.filters.get(idx).ok_or("ese filtro ya no existe")?.filter.update_json(json)
+    }
+}
+
+impl Engine {
+    /// Vuelve a poner volumen, silencio, mono, buses, audio y filtros guardados (como import_inputs de Python).
+    fn restore_audio(&mut self, uid: u32, it: &InputJson, volume_ok: bool, problems: &mut Vec<String>) {
+        let name = it.name.clone().unwrap_or_default();
+        let get = |k: &str| it.extra.get(k);
+        let mut note = |what: &str, r: Result<(), String>| {
+            if let Err(e) = r {
+                problems.push(format!("{name}: {what}: {e}"));
+            }
+        };
+        if self.audio(uid).is_ok() {
+            if let (true, Some(v)) = (volume_ok, get("volume").and_then(Value::as_f64)) {
+                note("volumen", self.set_input_volume(uid, v));
+            }
+            if get("muted").and_then(Value::as_bool) == Some(true) {
+                note("silencio", self.set_muted(uid, true));
+            }
+            if get("mono").and_then(Value::as_bool) == Some(true) {
+                note("mono", self.set_mono(uid, true));
+            }
+            if let Some(b) = get("buses").and_then(Value::as_u64) {
+                note("buses", self.set_buses(uid, b as u32));
+            }
+            if get("audio_enabled").and_then(Value::as_bool) == Some(false) {
+                note("audio", self.set_input_audio_enabled(uid, false));
+            }
+        }
+        for f in get("filters").and_then(Value::as_array).into_iter().flatten() {
+            let Some(kind) = f.get("kind").and_then(Value::as_str) else { continue };
+            let r = self.add_filter(uid, kind, f.get("name").and_then(Value::as_str)).and_then(|_| {
+                let idx = self.inputs[&uid].filters.len() - 1;
+                if let Some(st) = f.get("settings").filter(|v| v.is_object()) {
+                    self.update_filter(uid, idx, &st.to_string())?;
+                }
+                self.set_filter_enabled(uid, idx, f.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+            });
+            note("filtro", r);
+        }
+    }
+}
+
 fn place(item: &SceneItem, tr: &Transform, canvas: (u32, u32)) {
     item.set_alignment(0);
     match tr.placement(canvas) {
@@ -600,6 +1011,8 @@ impl Drop for Engine {
         if let Some(d) = &self.preview_display {
             d.set_source(None);
         }
+        self.master_tap = None; // los medidores dejan de recibir audio antes de soltar nada
+        self.bus_taps.clear();
         if let Some(o) = &self.obs {
             o.set_output_source(0, None);
             for h in self.inputs.values() {

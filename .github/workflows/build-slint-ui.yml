@@ -53,6 +53,8 @@ jobs:
             if ($o -notmatch "UI_REPORT draws=\[[1-9]\d*, [1-9]\d*\] geometry_ok=true") { $fallos += "$tag geometria/dibujo" }
             if ($o -notmatch 'clicks=\["preview:1", "preview:2", "program:1"\]') { $fallos += "$tag clics" }
             if ($o -notmatch "UI_SHUTDOWN_OK") { $fallos += "$tag cierre" }
+            if ($o -notmatch "UI_SELFTEST ok=true") { $fallos += "$tag autoprueba de botones" }
+            if ($o -match "UI_ENGINE_STILL_REFERENCED") { $fallos += "$tag el motor no se cerro" }
           }
           if ($fallos) { throw ("FALLOS: " + ($fallos -join "; ")) }
       - uses: actions/upload-artifact@v4

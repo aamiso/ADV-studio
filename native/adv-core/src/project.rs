@@ -46,6 +46,11 @@ pub struct SceneJson {
 pub struct Project {
     pub inputs: Vec<InputJson>,
     pub scenes: Vec<SceneJson>,
+    /// Version del formato (Python: las menores a 2 guardaron el volumen mal y se ignora).
+    #[serde(default)]
+    pub schema: Option<u32>,
+    #[serde(default)]
+    pub master_volume: Option<f64>,
 }
 
 impl Project {
@@ -54,7 +59,9 @@ impl Project {
         let v: Value = serde_json::from_str(text).map_err(|e| format!("config.json invalido: {e}"))?;
         let inputs = serde_json::from_value(v.get("inputs").cloned().unwrap_or(Value::Array(vec![]))).map_err(|e| format!("inputs: {e}"))?;
         let scenes = serde_json::from_value(v.pointer("/config/scenes").cloned().unwrap_or(Value::Array(vec![]))).map_err(|e| format!("scenes: {e}"))?;
-        Ok(Project { inputs, scenes })
+        let schema = v.pointer("/config/schema").and_then(Value::as_u64).unwrap_or(1) as u32;
+        let master_volume = v.pointer("/config/master_volume").and_then(Value::as_f64);
+        Ok(Project { inputs, scenes, schema: Some(schema), master_volume })
     }
 }
 
@@ -65,6 +72,13 @@ mod tests {
     const SAMPLE: &str = r#"{"config":{"resolution":"1280x720","scenes":[{"name":"Escena 1","items":[{"input":0,"transform":{"pct":100,"x":0,"y":0},"visible":true,"locked":false},{"input":1,"transform":{"mode":"free","x":640.0,"y":360.0,"sx":0.5,"sy":0.5},"visible":false,"locked":true}]}]},
       "inputs":[{"type":"camera","name":"Cámara 1","settings":{"video_device_id":"abc"},"filters":[{"kind":"x"}],"volume":0.8,"muted":true,"buses":5,"mono":false,"audio_enabled":true,"transform":{"pct":100,"x":0,"y":0}},
                 {"type":"image","name":"Logo","settings":{"file":"a.png"},"transform":{"pct":50,"x":1,"y":2}}]}"#;
+
+    #[test]
+    fn lee_version_y_volumen_general() {
+        let p = Project::from_config_json(r#"{"config":{"schema":2,"master_volume":0.7},"inputs":[]}"#).unwrap();
+        assert_eq!((p.schema, p.master_volume), (Some(2), Some(0.7)));
+        assert_eq!(Project::from_config_json("{}").unwrap().schema, Some(1));
+    }
 
     #[test]
     fn lee_el_formato_de_python() {

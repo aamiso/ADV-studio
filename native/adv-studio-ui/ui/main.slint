@@ -1,6 +1,7 @@
-import { ComboBox, LineEdit } from "std-widgets.slint";
+import { ComboBox, LineEdit, Slider, ScrollView } from "std-widgets.slint";
 
 export struct Row { id: int, text: string, on: bool }
+export struct StripRow { id: int, name: string, volume: float, muted: bool, solo: bool, mono: bool, buses: int }
 
 // Distribucion de la version Python (main.py::_build_ui_new), sin funciones simuladas.
 // Colores: fondo oscuro comun + paneles translucidos. Slint no tiene desenfoque de fondo (blur):
@@ -17,10 +18,11 @@ component Glass inherits Rectangle {
 component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: false; // sin accion conectada = apagado, no finge
+    in property <bool> active: false;
     callback clicked();
     height: 34px;
     border-radius: 12px;
-    background: #ffffff10;
+    background: root.active ? #3b82f6aa : #ffffff10;
     border-width: 1px;
     border-color: #ffffff22;
     opacity: root.enabled ? 1.0 : 0.55;
@@ -72,10 +74,48 @@ component Panel inherits Glass {
     }
 }
 
-component MixerStrip inherits Rectangle {
+component Meter inherits Rectangle {
+    in property <float> level; // 0..1
+    height: 8px; border-radius: 4px; background: #ffffff14; clip: true;
+    Rectangle {
+        x: 0; width: parent.width * root.level; height: parent.height;
+        background: root.level > 0.92 ? #ef4444 : (root.level > 0.75 ? #fbbf24 : #34d399);
+    }
+}
+
+component Strip inherits Rectangle {
     in property <string> name;
-    height: 56px; border-radius: 12px; background: #ffffff0c;
-    Text { x: 12px; text: root.name; color: #e8eaf0; font-size: 12px; vertical-alignment: center; }
+    in property <float> volume;
+    in property <float> level;
+    in property <bool> muted;
+    in property <bool> solo;
+    in property <bool> mono;
+    in property <int> buses;
+    in property <bool> master: false;
+    callback volume-changed(float);
+    callback mute();
+    callback solo-clicked();
+    callback mono-clicked();
+    callback route(int);
+    callback filters();
+    height: root.master ? 78px : 108px; border-radius: 12px; background: #ffffff0c;
+    VerticalLayout { padding: 8px; spacing: 4px;
+        HorizontalLayout {
+            Text { text: root.name; color: #e8eaf0; font-size: 12px; overflow: elide; horizontal-stretch: 1; }
+            Text { text: Math.round(root.volume * 100) + " %"; color: #aab0bf; font-size: 11px; }
+        }
+        Meter { level: root.level; }
+        Slider { minimum: 0; maximum: 1; value: root.volume; changed(v) => { root.volume-changed(v); } }
+        if !root.master : HorizontalLayout { spacing: 3px;
+            Btn { text: "Mute"; height: 24px; enabled: true; active: root.muted; clicked => { root.mute(); } }
+            Btn { text: "Solo"; height: 24px; enabled: true; active: root.solo; clicked => { root.solo-clicked(); } }
+            Btn { text: "Mono"; height: 24px; enabled: true; active: root.mono; clicked => { root.mono-clicked(); } }
+            Btn { text: "M"; height: 24px; width: 28px; enabled: true; active: Math.mod(root.buses, 2) == 1; clicked => { root.route(0); } }
+            Btn { text: "A"; height: 24px; width: 28px; enabled: true; active: Math.mod(Math.floor(root.buses / 2), 2) == 1; clicked => { root.route(1); } }
+            Btn { text: "B"; height: 24px; width: 28px; enabled: true; active: Math.mod(Math.floor(root.buses / 4), 2) == 1; clicked => { root.route(2); } }
+            Btn { text: "Filtros"; height: 24px; enabled: true; clicked => { root.filters(); } }
+        }
+    }
 }
 
 export component MainWindow inherits Window {
@@ -89,6 +129,38 @@ export component MainWindow inherits Window {
     in property <[string]> type-labels;
     in property <string> scene-name;
     in property <string> message;
+    in property <[StripRow]> strips;
+    in property <[float]> levels;
+    in property <[Row]> audio-switches;
+    in property <float> master-volume: 1;
+    in property <float> master-level;
+    in property <float> bus-a-level;
+    in property <float> bus-b-level;
+    in property <bool> listen;
+    in property <bool> monitoring-ok;
+    in-out property <int> filter-input: -1;
+    in property <string> filter-input-name;
+    in property <[Row]> filters;
+    in property <[string]> filter-types;
+    in property <string> filter-settings;
+    in-out property <int> selected-filter: -1;
+    callback volume-changed(int, float);
+    callback master-volume-changed(float);
+    callback mute-toggled(int);
+    callback solo-toggled(int);
+    callback mono-toggled(int);
+    callback route-toggled(int, int);
+    callback listen-toggled();
+    callback audio-switch(int);
+    callback open-filters(int);
+    callback close-filters();
+    callback filter-select(int);
+    callback filter-add(int);
+    callback filter-remove();
+    callback filter-up();
+    callback filter-down();
+    callback filter-toggle();
+    callback filter-apply(string);
     callback video-pressed(string, int);
     callback scene-clicked(int);
     callback new-scene();
@@ -218,10 +290,54 @@ export component MainWindow inherits Window {
             Glass {
                 width: 330px;
                 VerticalLayout { padding: 12px; spacing: 8px;
-                    Text { text: "MEZCLADOR DE AUDIO"; color: #aab0bf; font-size: 11px; font-weight: 700; }
-                    MixerStrip { name: "Master"; }
-                    Text { text: "Sin entradas de audio"; color: #6c7384; font-size: 12px; }
-                    Rectangle { vertical-stretch: 1; }
+                    Text { text: root.filter-input >= 0 ? "FILTROS: " + root.filter-input-name : "MEZCLADOR DE AUDIO"; color: #aab0bf; font-size: 11px; font-weight: 700; overflow: elide; }
+                    if root.filter-input < 0 : VerticalLayout { spacing: 8px; vertical-stretch: 1;
+                        Strip { master: true; name: "Master"; volume: root.master-volume; level: root.master-level;
+                            volume-changed(v) => { root.master-volume-changed(v); } }
+                        HorizontalLayout { spacing: 6px;
+                            Text { text: "A"; color: #aab0bf; font-size: 11px; vertical-alignment: center; }
+                            Meter { level: root.bus-a-level; horizontal-stretch: 1; y: 0; }
+                            Text { text: "B"; color: #aab0bf; font-size: 11px; vertical-alignment: center; }
+                            Meter { level: root.bus-b-level; horizontal-stretch: 1; }
+                            Btn { text: "Escuchar"; width: 80px; height: 24px; enabled: root.monitoring-ok; active: root.listen; clicked => { root.listen-toggled(); } }
+                        }
+                        Text { visible: root.strips.length == 0; height: self.visible ? 18px : 0px; text: "Sin entradas de audio"; color: #6c7384; font-size: 12px; }
+                        ScrollView { vertical-stretch: 1;
+                            VerticalLayout { spacing: 6px;
+                                for r[i] in root.strips : Strip { name: r.name; volume: r.volume; level: i < root.levels.length ? root.levels[i] : 0; muted: r.muted; solo: r.solo; mono: r.mono; buses: r.buses;
+                                    volume-changed(v) => { root.volume-changed(r.id, v); }
+                                    mute => { root.mute-toggled(r.id); }
+                                    solo-clicked => { root.solo-toggled(r.id); }
+                                    mono-clicked => { root.mono-toggled(r.id); }
+                                    route(b) => { root.route-toggled(r.id, b); }
+                                    filters => { root.open-filters(r.id); }
+                                }
+                                for r in root.audio-switches : HorizontalLayout { spacing: 6px;
+                                    ListRow { text: r.text; on: false; horizontal-stretch: 1; }
+                                    Btn { text: r.on ? "Quitar audio" : "Restaurar audio"; width: 120px; height: 30px; enabled: true; clicked => { root.audio-switch(r.id); } }
+                                }
+                            }
+                        }
+                    }
+                    if root.filter-input >= 0 : VerticalLayout { spacing: 6px; vertical-stretch: 1;
+                        Text { visible: root.filters.length == 0; height: self.visible ? 18px : 0px; text: "Este input no tiene filtros."; color: #6c7384; font-size: 12px; }
+                        for r in root.filters : ListRow { text: r.text; on: r.id == root.selected-filter; clicked => { root.filter-select(r.id); } }
+                        HorizontalLayout { spacing: 4px;
+                            Btn { text: "Subir"; height: 28px; enabled: root.selected-filter >= 0; clicked => { root.filter-up(); } }
+                            Btn { text: "Bajar"; height: 28px; enabled: root.selected-filter >= 0; clicked => { root.filter-down(); } }
+                            Btn { text: "Act/Des"; height: 28px; enabled: root.selected-filter >= 0; clicked => { root.filter-toggle(); } }
+                            Btn { text: "Quitar"; height: 28px; enabled: root.selected-filter >= 0; clicked => { root.filter-remove(); } }
+                        }
+                        Text { visible: root.selected-filter >= 0; height: self.visible ? 18px : 0px; text: "Ajustes (JSON, solo lo que cambia):"; color: #aab0bf; font-size: 11px; }
+                        fs := LineEdit { visible: root.selected-filter >= 0; height: self.visible ? 32px : 0px; text: root.filter-settings; }
+                        Btn { visible: root.selected-filter >= 0; height: self.visible ? 28px : 0px; text: "Aplicar ajustes"; enabled: true; clicked => { root.filter-apply(fs.text); } }
+                        Rectangle { vertical-stretch: 1; }
+                        ftype := ComboBox { model: root.filter-types; }
+                        HorizontalLayout { spacing: 6px;
+                            Btn { text: "Agregar filtro"; height: 30px; enabled: root.filter-types.length > 0; clicked => { root.filter-add(ftype.current-index); } }
+                            Btn { text: "Cerrar"; height: 30px; enabled: true; clicked => { root.close-filters(); } }
+                        }
+                    }
                 }
             }
         }

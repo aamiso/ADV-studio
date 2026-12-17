@@ -33,7 +33,9 @@ pub(crate) struct Vec2 {
     pub y: f32,
 }
 
+mod audio;
 mod objects;
+pub use audio::*;
 pub use objects::*;
 
 #[repr(C)]
@@ -131,6 +133,32 @@ struct Api {
     transition_start: unsafe extern "C" fn(*mut c_void, i32, u32, *mut c_void) -> bool,
     transition_set_size: unsafe extern "C" fn(*mut c_void, u32, u32),
     transition_clear: unsafe extern "C" fn(*mut c_void),
+    // audio (ver audio.rs y objects.rs)
+    source_set_volume: unsafe extern "C" fn(*mut c_void, f32),
+    source_get_volume: unsafe extern "C" fn(*mut c_void) -> f32,
+    source_set_muted: unsafe extern "C" fn(*mut c_void, bool),
+    source_muted: unsafe extern "C" fn(*mut c_void) -> bool,
+    source_get_flags: unsafe extern "C" fn(*mut c_void) -> u32,
+    source_set_flags: unsafe extern "C" fn(*mut c_void, u32),
+    source_get_mixers: unsafe extern "C" fn(*mut c_void) -> u32,
+    source_set_mixers: unsafe extern "C" fn(*mut c_void, u32),
+    source_set_monitoring: unsafe extern "C" fn(*mut c_void, bool),
+    source_get_monitoring: unsafe extern "C" fn(*mut c_void) -> bool,
+    source_speaker_layout: unsafe extern "C" fn(*mut c_void) -> i32,
+    source_add_audio_cb: unsafe extern "C" fn(*mut c_void, AudioCaptureFn, *mut c_void),
+    source_remove_audio_cb: unsafe extern "C" fn(*mut c_void, AudioCaptureFn, *mut c_void),
+    add_raw_audio_cb: unsafe extern "C" fn(usize, *const c_void, RawAudioFn, *mut c_void),
+    remove_raw_audio_cb: unsafe extern "C" fn(usize, RawAudioFn, *mut c_void),
+    source_enum_filters: unsafe extern "C" fn(*mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), *mut c_void),
+    source_get_name: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+    source_update: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    filter_add: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    filter_remove: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    filter_set_order: unsafe extern "C" fn(*mut c_void, *mut c_void, i32),
+    source_set_enabled: unsafe extern "C" fn(*mut c_void, bool),
+    source_enabled: unsafe extern "C" fn(*mut c_void) -> bool,
+    enum_filter_types: unsafe extern "C" fn(usize, *mut *const c_char) -> bool,
+    set_monitoring_device: unsafe extern "C" fn(*const c_char, *const c_char) -> bool,
     active_fps: unsafe extern "C" fn() -> f64,
     average_frame_time_ns: unsafe extern "C" fn() -> u64,
     total_frames: unsafe extern "C" fn() -> u32,
@@ -244,6 +272,31 @@ impl Obs {
             transition_start: sym!("obs_transition_start"),
             transition_set_size: sym!("obs_transition_set_size"),
             transition_clear: sym!("obs_transition_clear"),
+            source_set_volume: sym!("obs_source_set_volume"),
+            source_get_volume: sym!("obs_source_get_volume"),
+            source_set_muted: sym!("obs_source_set_muted"),
+            source_muted: sym!("obs_source_muted"),
+            source_get_flags: sym!("obs_source_get_flags"),
+            source_set_flags: sym!("obs_source_set_flags"),
+            source_get_mixers: sym!("obs_source_get_audio_mixers"),
+            source_set_mixers: sym!("obs_source_set_audio_mixers"),
+            source_set_monitoring: sym!("obs_source_set_monitoring_enabled"),
+            source_get_monitoring: sym!("obs_source_get_monitoring_enabled"),
+            source_speaker_layout: sym!("obs_source_get_speaker_layout"),
+            source_add_audio_cb: sym!("obs_source_add_audio_capture_callback"),
+            source_remove_audio_cb: sym!("obs_source_remove_audio_capture_callback"),
+            add_raw_audio_cb: sym!("obs_add_raw_audio_callback"),
+            remove_raw_audio_cb: sym!("obs_remove_raw_audio_callback"),
+            source_enum_filters: sym!("obs_source_enum_filters"),
+            source_get_name: sym!("obs_source_get_name"),
+            source_update: sym!("obs_source_update"),
+            filter_add: sym!("obs_source_filter_add"),
+            filter_remove: sym!("obs_source_filter_remove"),
+            filter_set_order: sym!("obs_source_filter_set_order"),
+            source_set_enabled: sym!("obs_source_set_enabled"),
+            source_enabled: sym!("obs_source_enabled"),
+            enum_filter_types: sym!("obs_enum_filter_types"),
+            set_monitoring_device: sym!("obs_set_audio_monitoring_device"),
             active_fps: sym!("obs_get_active_fps"),
             average_frame_time_ns: sym!("obs_get_average_frame_time_ns"),
             total_frames: sym!("obs_get_total_frames"),
@@ -336,6 +389,27 @@ impl Obs {
                         out.push(s);
                     }
                 }
+            }
+            i += 1;
+        }
+    }
+
+    /// Dispositivo de monitoreo (lo que se escucha por los audifonos). false si libobs no lo acepta.
+    pub fn set_monitoring_device(&self, name: &str, id: &str) -> bool {
+        let (Ok(n), Ok(i)) = (CString::new(name), CString::new(id)) else { return false };
+        unsafe { (self.0.api.set_monitoring_device)(n.as_ptr(), i.as_ptr()) }
+    }
+
+    /// Ids de los filtros que libobs tiene registrados.
+    pub fn filter_types(&self) -> Vec<String> {
+        let (mut out, mut i) = (vec![], 0);
+        loop {
+            let mut id: *const c_char = null();
+            if !unsafe { (self.0.api.enum_filter_types)(i, &mut id) } {
+                return out;
+            }
+            if !id.is_null() {
+                out.push(unsafe { CStr::from_ptr(id) }.to_string_lossy().into_owned());
             }
             i += 1;
         }

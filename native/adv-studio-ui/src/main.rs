@@ -9,7 +9,8 @@ mod native_view;
 mod video;
 
 use adv_core::Engine;
-use slint::{ModelRc, VecModel};
+use adv_core::mixer::{meter_fraction, FLOOR_DB};
+use slint::{Model, ModelRc, VecModel};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, time::{Duration, Instant}};
@@ -111,11 +112,19 @@ fn main() -> Result<(), slint::PlatformError> {
     let started = Instant::now();
     if auto {
         let (weak, views, hwnd, presses) = (ui.as_weak(), views.clone(), hwnd.clone(), presses.clone());
-        let (mut clicked, mut resized) = (false, false);
+        let (engine, type_keys) = (engine.clone(), type_keys.clone());
+        let (mut clicked, mut resized, mut selftest_done) = (false, false, false);
         driver.start(TimerMode::Repeated, Duration::from_millis(100), move || {
             let (Some(ui), t) = (weak.upgrade(), started.elapsed().as_secs_f32()) else { return };
             if views.borrow().is_none() {
                 return;
+            }
+            if t > 1.0 && !selftest_done {
+                selftest_done = true;
+                match selftest(&ui, &engine, &type_keys) {
+                    Ok(()) => println!("UI_SELFTEST ok=true"),
+                    Err(e) => println!("UI_SELFTEST ok=false {e}"),
+                }
             }
             #[cfg(windows)]
             if t > 1.5 && !clicked {
@@ -144,6 +153,21 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // Niveles: solo lee numeros que libobs deja listos, sin esperar a su hilo de audio
+    let meters = Timer::default();
+    if running {
+        let (weak, engine) = (ui.as_weak(), engine.clone());
+        meters.start(TimerMode::Repeated, Duration::from_millis(40), move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut e = engine.borrow_mut();
+            let l = e.poll_levels();
+            let order: Vec<f32> = e.strips().iter().map(|s| meter_fraction(l.inputs.iter().find(|x| x.0 == s.uid).map_or(FLOOR_DB, |x| x.1))).collect();
+            ui.set_levels(ModelRc::new(VecModel::from(order)));
+            ui.set_master_level(meter_fraction(l.master));
+            ui.set_bus_a_level(meter_fraction(l.buses[0]));
+            ui.set_bus_b_level(meter_fraction(l.buses[1]));
+        });
+    }
     let sampler = Timer::default();
     if let Some(secs) = bench {
         let engine = engine.clone();
@@ -164,11 +188,13 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Cierre ordenado: pantallas -> ventanas -> interfaz -> motor (obs_shutdown al soltar la ultima copia)
     views.borrow_mut().take();
-    drop((driver, sampler));
+    drop((driver, sampler, meters));
     drop(ui);
     println!("UI_CLOSING engine_refs={}", Rc::strong_count(&engine));
-    let engine = Rc::try_unwrap(engine).ok().expect("el motor sigue en uso al cerrar").into_inner();
-    drop(engine);
+    match Rc::try_unwrap(engine) {
+        Ok(cell) => drop(cell),
+        Err(_) => println!("UI_ENGINE_STILL_REFERENCED"),
+    }
     println!("UI_SHUTDOWN_OK");
     Ok(())
 }
@@ -198,6 +224,27 @@ fn refresh(ui: &MainWindow, e: &Engine) {
         }).collect()
     });
     ui.set_entries(rows(entries.unwrap_or_default()));
+    let strips = e.strips();
+    ui.set_strips(ModelRc::new(VecModel::from(
+        strips.iter().map(|x| StripRow { id: x.uid as i32, name: x.name.clone().into(), volume: x.volume as f32, muted: x.muted, solo: x.solo, mono: x.mono, buses: x.buses as i32 }).collect::<Vec<_>>(),
+    )));
+    let name_of2 = |uid: u32| m.input(uid).map_or("?".to_string(), |i| i.name.clone());
+    ui.set_audio_switches(rows(e.video_audio_switches().into_iter().filter(|(u, _)| m.input(*u).map_or(false, |i| !adv_core::types::is_tool(&i.type_key, &i.name))).map(|(u, on)| Row { id: u as i32, text: name_of2(u).into(), on }).collect()));
+    ui.set_master_volume(e.master_volume() as f32);
+    ui.set_listen(e.master_listen());
+    ui.set_monitoring_ok(e.monitoring_available());
+    let fu = ui.get_filter_input();
+    if fu >= 0 && m.input(fu as u32).is_some() {
+        let list = e.list_filters(fu as u32);
+        if ui.get_selected_filter() >= list.len() as i32 {
+            ui.set_selected_filter(-1);
+        }
+        ui.set_filters(rows(list.iter().enumerate().map(|(i, f)| Row { id: i as i32, text: format!("{}{}", f.name, if f.enabled { "" } else { "  (apagado)" }).into(), on: f.enabled }).collect()));
+        let sel = ui.get_selected_filter();
+        ui.set_filter_settings(if sel >= 0 { e.filter_settings(fu as u32, sel as usize).unwrap_or_default().into() } else { "".into() });
+    } else if fu >= 0 {
+        ui.set_filter_input(-1);
+    }
     let live = m.program.and_then(|p| m.scene(p)).map_or("Sin escena".to_string(), |s| s.name.clone());
     ui.set_scene_name(live.into());
 }
@@ -206,9 +253,9 @@ fn refresh(ui: &MainWindow, e: &Engine) {
 fn wire(ui: &MainWindow, engine: &Eng, type_keys: &Rc<Vec<String>>) {
     macro_rules! act {
         ($register:ident, |$e:ident $(, $a:ident)*| $body:expr) => {{
-            let (weak, engine) = (ui.as_weak(), engine.clone());
+            let (weak, engine) = (ui.as_weak(), Rc::downgrade(engine));
             ui.$register(move |$($a),*| {
-                let Some(ui) = weak.upgrade() else { return };
+                let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
                 let r: Result<(), String> = (|| { let $e = &mut *engine.borrow_mut(); $body })();
                 ui.set_message(r.err().unwrap_or_default().into());
                 refresh(&ui, &engine.borrow());
@@ -236,9 +283,144 @@ fn wire(ui: &MainWindow, engine: &Eng, type_keys: &Rc<Vec<String>>) {
         let v = e.model().scene(s).and_then(|s| s.entries.iter().find(|x| x.eid == id as u32)).map_or(false, |x| x.locked);
         e.scene_set_locked(s, id as u32, !v)
     });
+    // ---- mezclador ----
+    act!(on_mute_toggled, |e, id| { let m = !e.input_muted(id as u32); e.set_muted(id as u32, m) });
+    act!(on_solo_toggled, |e, id| { let on = e.strips().iter().find(|s| s.uid == id as u32).map_or(false, |s| s.solo); e.set_solo(id as u32, !on) });
+    act!(on_mono_toggled, |e, id| { let on = e.strips().iter().find(|s| s.uid == id as u32).map_or(false, |s| s.mono); e.set_mono(id as u32, !on) });
+    act!(on_route_toggled, |e, id, bus| {
+        let cur = e.input_buses(id as u32).ok_or("Ese input no tiene audio.".to_string())?;
+        e.set_route(id as u32, bus as u32, cur & (1 << bus) == 0)
+    });
+    act!(on_listen_toggled, |e| { let on = !e.master_listen(); e.set_listen(on); Ok(()) });
+    act!(on_audio_switch, |e, id| { let on = e.video_audio_switches().iter().find(|x| x.0 == id as u32).map_or(true, |x| x.1); e.set_input_audio_enabled(id as u32, !on) });
+    // el volumen no reconstruye la lista: si no, el control se soltaria a mitad del arrastre
+    ui.on_volume_changed({
+        let (weak, engine) = (ui.as_weak(), Rc::downgrade(engine));
+        move |id, v| {
+            let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+            let r = engine.borrow_mut().set_input_volume(id as u32, v as f64);
+            ui.set_message(r.err().unwrap_or_default().into());
+        }
+    });
+    ui.on_master_volume_changed({
+        let engine = Rc::downgrade(engine);
+        move |v| {
+            if let Some(e) = engine.upgrade() {
+                e.borrow_mut().set_master_volume(v as f64);
+            }
+        }
+    });
+    // ---- filtros del input elegido ----
+    let ftypes: Rc<RefCell<Vec<String>>> = Rc::default();
+    let sel = |ui: &MainWindow| -> Option<(u32, usize)> { (ui.get_filter_input() >= 0 && ui.get_selected_filter() >= 0).then(|| (ui.get_filter_input() as u32, ui.get_selected_filter() as usize)) };
+    ui.on_open_filters({
+        let (weak, engine, ftypes) = (ui.as_weak(), Rc::downgrade(engine), ftypes.clone());
+        move |id| {
+            let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+            let e = engine.borrow();
+            match e.filter_types(id as u32) {
+                Ok(t) => {
+                    *ftypes.borrow_mut() = t.iter().map(|x| x.0.clone()).collect();
+                    ui.set_filter_types(ModelRc::new(VecModel::from(t.iter().map(|x| slint::SharedString::from(x.1.as_str())).collect::<Vec<_>>())));
+                    ui.set_filter_input_name(e.model().input(id as u32).map_or("".into(), |i| i.name.clone().into()));
+                    ui.set_selected_filter(-1);
+                    ui.set_filter_input(id);
+                    ui.set_message("".into());
+                }
+                Err(m) => ui.set_message(m.into()),
+            }
+            refresh(&ui, &e);
+        }
+    });
+    ui.on_close_filters({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_filter_input(-1);
+            }
+        }
+    });
+    ui.on_filter_select({
+        let (weak, engine) = (ui.as_weak(), Rc::downgrade(engine));
+        move |i| {
+            if let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) {
+                ui.set_selected_filter(i);
+                refresh(&ui, &engine.borrow());
+            }
+        }
+    });
+    macro_rules! filter_act {
+        ($register:ident, |$e:ident, $ui:ident, $u:ident, $i:ident $(, $a:ident)*| $body:expr) => {{
+            let (weak, engine, ftypes) = (ui.as_weak(), Rc::downgrade(engine), ftypes.clone());
+            ui.$register(move |$($a),*| {
+                let (Some($ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+                let _ = &ftypes;
+                let r: Result<(), String> = (|| {
+                    let ($u, $i) = sel(&$ui).ok_or("Elige un filtro de la lista.".to_string())?;
+                    let $e = &mut *engine.borrow_mut();
+                    $body
+                })();
+                $ui.set_message(r.err().unwrap_or_default().into());
+                refresh(&$ui, &engine.borrow());
+            });
+        }};
+    }
+    filter_act!(on_filter_remove, |e, ui, u, i| { e.remove_filter(u, i)?; ui.set_selected_filter(-1); Ok(()) });
+    filter_act!(on_filter_up, |e, ui, u, i| { e.move_filter(u, i, -1)?; ui.set_selected_filter((i as i32 - 1).max(0)); Ok(()) });
+    filter_act!(on_filter_down, |e, ui, u, i| { e.move_filter(u, i, 1)?; ui.set_selected_filter(i as i32 + 1); Ok(()) });
+    filter_act!(on_filter_toggle, |e, ui, u, i| { let on = e.list_filters(u).get(i).map_or(true, |f| f.enabled); e.set_filter_enabled(u, i, !on) });
+    filter_act!(on_filter_apply, |e, ui, u, i, text| e.update_filter(u, i, text.as_str()));
+    ui.on_filter_add({
+        let (weak, engine, ftypes) = (ui.as_weak(), Rc::downgrade(engine), ftypes.clone());
+        move |idx| {
+            let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+            let r = (|| {
+                let kind = ftypes.borrow().get(idx as usize).cloned().ok_or("Elige un tipo de filtro.".to_string())?;
+                engine.borrow_mut().add_filter(ui.get_filter_input() as u32, &kind, None)
+            })();
+            ui.set_message(r.err().unwrap_or_default().into());
+            refresh(&ui, &engine.borrow());
+        }
+    });
     let keys = type_keys.clone();
     act!(on_add_input, |e, idx, value| {
         let key = keys.get(idx as usize).ok_or("Elige un tipo de input".to_string())?;
         e.add_input_value(key, value.as_str()).map(|_| ())
     });
+}
+
+fn ensure(ok: bool, what: &str) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(what.to_string()) }
+}
+
+/// Diagnostico de CI: llama a los mismos callbacks que los botones y comprueba el estado REAL del motor.
+fn selftest(ui: &MainWindow, engine: &Eng, keys: &[String]) -> Result<(), String> {
+    let n0 = ui.get_scenes().row_count();
+    ui.invoke_new_scene();
+    ui.invoke_dup_scene();
+    ensure(ui.get_scenes().row_count() == n0 + 2, "escenas nueva y copia")?;
+    let mic = keys.iter().position(|k| k == "mic").ok_or("no hay tipo mic")?;
+    ui.invoke_add_input(mic as i32, "".into());
+    ensure(ui.get_message().is_empty(), &format!("agregar mic: {}", ui.get_message()))?;
+    let id = ui.get_strips().row_data(0).ok_or("el input de audio no llego al mezclador")?.id;
+    let uid = id as u32;
+    ui.invoke_mute_toggled(id);
+    ensure(engine.borrow().input_muted(uid), "silenciar")?;
+    ui.invoke_volume_changed(id, 0.3);
+    ensure(engine.borrow().input_volume(uid).map_or(false, |v| (v - 0.3).abs() < 1e-6), "volumen")?;
+    ui.invoke_route_toggled(id, 1);
+    ensure(engine.borrow().input_buses(uid) == Some(0b011), "bus A")?;
+    ui.invoke_mono_toggled(id);
+    ensure(engine.borrow().engine_audio_state(uid).map_or(false, |s| s.2), "mono")?;
+    ui.invoke_open_filters(id);
+    ensure(ui.get_filter_input() == id && ui.get_filter_types().row_count() > 0, "abrir filtros")?;
+    ui.invoke_filter_add(0);
+    ensure(ui.get_filters().row_count() == 1, &format!("agregar filtro: {}", ui.get_message()))?;
+    ui.invoke_filter_select(0);
+    ui.invoke_filter_remove();
+    ensure(ui.get_filters().row_count() == 0, "quitar filtro")?;
+    ui.invoke_close_filters();
+    ui.invoke_input_remove(id);
+    ensure(ui.get_strips().row_count() == 0, "quitar input")?;
+    Ok(())
 }

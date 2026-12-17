@@ -79,6 +79,70 @@ impl Source {
     pub fn height(&self) -> u32 {
         unsafe { (self.obs.api().source_get_height)(self.ptr) }
     }
+    /// Cambia ajustes (JSON). Solo se tocan las claves que vengan; las demas se quedan.
+    pub fn update_json(&self, json: &str) -> Result<()> {
+        let st = Settings::from_json(&self.obs, json)?;
+        unsafe { (self.obs.api().source_update)(self.ptr, st.ptr) };
+        Ok(())
+    }
+    pub fn set_volume(&self, v: f32) {
+        unsafe { (self.obs.api().source_set_volume)(self.ptr, v) }
+    }
+    pub fn volume(&self) -> f32 {
+        unsafe { (self.obs.api().source_get_volume)(self.ptr) }
+    }
+    pub fn set_muted(&self, on: bool) {
+        unsafe { (self.obs.api().source_set_muted)(self.ptr, on) }
+    }
+    pub fn muted(&self) -> bool {
+        unsafe { (self.obs.api().source_muted)(self.ptr) }
+    }
+    /// Audio mono: mezcla izquierdo y derecho (OBS_SOURCE_FLAG_FORCE_MONO = 2).
+    pub fn set_force_mono(&self, on: bool) {
+        let f = unsafe { (self.obs.api().source_get_flags)(self.ptr) };
+        unsafe { (self.obs.api().source_set_flags)(self.ptr, if on { f | 2 } else { f & !2 }) }
+    }
+    pub fn force_mono(&self) -> bool {
+        let f = unsafe { (self.obs.api().source_get_flags)(self.ptr) };
+        f & 2 != 0
+    }
+    /// Mascara de pistas (bit 0 = pista 1 ... bit 5 = pista 6).
+    pub fn audio_mixers(&self) -> u32 {
+        unsafe { (self.obs.api().source_get_mixers)(self.ptr) }
+    }
+    pub fn set_audio_mixers(&self, mask: u32) {
+        unsafe { (self.obs.api().source_set_mixers)(self.ptr, mask) }
+    }
+    pub fn set_monitoring(&self, on: bool) {
+        unsafe { (self.obs.api().source_set_monitoring)(self.ptr, on) }
+    }
+    pub fn monitoring(&self) -> bool {
+        unsafe { (self.obs.api().source_get_monitoring)(self.ptr) }
+    }
+    pub fn add_filter(&self, f: &Filter) {
+        unsafe { (self.obs.api().filter_add)(self.ptr, f.src.ptr) }
+    }
+    pub fn remove_filter(&self, f: &Filter) {
+        unsafe { (self.obs.api().filter_remove)(self.ptr, f.src.ptr) }
+    }
+    /// Nombres de los filtros en el orden en que libobs los aplica.
+    pub fn filter_names(&self) -> Vec<String> {
+        unsafe extern "C" fn each(_parent: *mut c_void, child: *mut c_void, param: *mut c_void) {
+            // el puntero del nombre solo vale durante esta llamada: se copia
+            let out = unsafe { &mut *(param as *mut (Vec<String>, *const crate::Obs)) };
+            let name = unsafe { ((*out.1).api().source_get_name)(child) };
+            if !name.is_null() {
+                out.0.push(unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned());
+            }
+        }
+        let mut out = (Vec::new(), &self.obs as *const Obs);
+        unsafe { (self.obs.api().source_enum_filters)(self.ptr, each, &mut out as *mut _ as *mut c_void) };
+        out.0
+    }
+    /// movement: 0 subir, 1 bajar, 2 al principio, 3 al final.
+    pub fn move_filter(&self, f: &Filter, movement: i32) {
+        unsafe { (self.obs.api().filter_set_order)(self.ptr, f.src.ptr, movement) }
+    }
     /// Ajustes actuales como JSON (para guardar el proyecto).
     pub fn settings_json(&self) -> String {
         let d = unsafe { (self.obs.api().source_get_settings)(self.ptr) };
@@ -217,5 +281,29 @@ impl Transition {
 impl AsSourcePtr for Transition {
     fn source_ptr(&self) -> *mut c_void {
         self.0.ptr
+    }
+}
+
+/// Filtro de libobs (es una fuente con un tipo de filtro). Se agrega a una `Source` con `add_filter`.
+pub struct Filter {
+    src: Source,
+    pub kind: String,
+}
+
+impl Filter {
+    pub fn create(obs: &Obs, kind: &str, name: &str, settings: Option<&Settings>) -> Result<Filter> {
+        Ok(Filter { src: Source::create(obs, kind, name, settings)?, kind: kind.into() })
+    }
+    pub fn set_enabled(&self, on: bool) {
+        unsafe { (self.src.obs.api().source_set_enabled)(self.src.ptr, on) }
+    }
+    pub fn enabled(&self) -> bool {
+        unsafe { (self.src.obs.api().source_enabled)(self.src.ptr) }
+    }
+    pub fn settings_json(&self) -> String {
+        self.src.settings_json()
+    }
+    pub fn update_json(&self, json: &str) -> Result<()> {
+        self.src.update_json(json)
     }
 }
