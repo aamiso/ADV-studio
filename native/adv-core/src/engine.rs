@@ -209,6 +209,7 @@ impl Engine {
     /// Inicia con la resolucion y los cuadros por segundo de la configuracion.
     pub fn start_with(obs_dir: &Path, config: Config) -> Engine {
         let (w, h) = config.size();
+        copy_helpers(obs_dir);
         let video = VideoSettings { fps: config.fps.clamp(1, 120), width: w, height: h };
         let obs = match Obs::start(obs_dir, &video) {
             Ok(o) => o,
@@ -1187,6 +1188,20 @@ impl Engine {
             s.output.stop(10_000);
         }
         self.release_encoders_if_idle();
+    }
+}
+
+/// libobs lanza `obs-ffmpeg-mux.exe` (grabacion) buscandolo junto al programa que la usa, no junto a obs.dll.
+/// Si falta ahi, se copia desde la carpeta de libobs. Si no se puede copiar, la grabacion avisara el motivo.
+fn copy_helpers(obs_dir: &Path) {
+    let Some(host) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else { return };
+    for name in ["obs-ffmpeg-mux.exe", "obs-amf-test.exe", "obs-nvenc-test.exe", "obs-qsv-test.exe"] {
+        let (from, to) = (obs_dir.join(name), host.join(name));
+        if from.exists() && !to.exists() {
+            if let Err(e) = std::fs::copy(&from, &to) {
+                eprintln!("no se pudo copiar {name} junto al programa: {e}");
+            }
+        }
     }
 }
 
