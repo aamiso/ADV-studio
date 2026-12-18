@@ -61,13 +61,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/ADV-Studio-Slint | Out-Null
-          Copy-Item native/target/release/adv-studio-ui.exe dist/ADV-Studio-Slint-Slint/ADV-Studio-Slint.exe
-          Copy-Item -Recurse obsx/pylibobs/_libs/windows/x86_64 dist/ADV-Studio-Slint-Slint/libobs
-          Copy-Item obsx/pylibobs/_libs/windows/x86_64/obs-ffmpeg-mux.exe dist/ADV-Studio-Slint-Slint/
-          "Abre ADV-Studio-Slint.exe (no lo muevas fuera de esta carpeta: usa la carpeta libobs que esta junto a el). La configuracion se guarda en %APPDATA%\ADV-Studio-Slint" | Set-Content dist/ADV-Studio-Slint-Slint/LEEME.txt
+          Copy-Item native/target/release/adv-studio-ui.exe dist/ADV-Studio-Slint/ADV-Studio-Slint.exe
+          Copy-Item -Recurse obsx/pylibobs/_libs/windows/x86_64 dist/ADV-Studio-Slint/libobs
+          Copy-Item obsx/pylibobs/_libs/windows/x86_64/obs-ffmpeg-mux.exe dist/ADV-Studio-Slint/
+          "Abre ADV-Studio-Slint.exe (no lo muevas fuera de esta carpeta: usa la carpeta libobs que esta junto a el). La configuracion se guarda en %APPDATA%\ADV-Studio-Slint" | Set-Content dist/ADV-Studio-Slint/LEEME.txt
           # el programa debe iniciar solo, sin indicar la carpeta de libobs
           Remove-Item Env:OBS_BIN -ErrorAction SilentlyContinue
-          $p = Start-Process dist/ADV-Studio-Slint-Slint/ADV-Studio-Slint.exe -ArgumentList "--auto-exit" -PassThru -Wait -RedirectStandardOutput dist/solo.txt
+          $p = Start-Process dist/ADV-Studio-Slint/ADV-Studio-Slint.exe -ArgumentList "--auto-exit" -PassThru -Wait -RedirectStandardOutput dist/solo.txt
           Get-Content dist/solo.txt | Select-String "UI_REPORT|UI_SELFTEST|Motor libobs" | ForEach-Object { $_.Line }
           if ((Get-Content dist/solo.txt -Raw) -notmatch "UI_SELFTEST ok=true") { throw "el paquete no arranca solo con libobs" }
       - uses: actions/upload-artifact@v4
