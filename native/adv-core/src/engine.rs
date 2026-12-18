@@ -285,7 +285,7 @@ impl Engine {
             .iter()
             .map(|t| {
                 let available = resolve_kind(t, &self.available_inputs).is_some();
-                let pending = t.key == "camera"; // falta: elegir el dispositivo (propiedades de libobs)
+                let pending = false;
                 TypeOption {
                     key: t.key.into(),
                     label: t.label.into(),
@@ -340,10 +340,11 @@ impl Engine {
 
     // ---- inputs ------------------------------------------------------------------
     pub fn add_input(&mut self, type_key: &str, name: Option<&str>, settings: Option<&Value>) -> Result<u32, String> {
+        self.add_input_hint(type_key, name, settings, None)
+    }
+
+    fn add_input_hint(&mut self, type_key: &str, name: Option<&str>, settings: Option<&Value>, camera_hint: Option<&str>) -> Result<u32, String> {
         let (kind, video, base) = self.kind_and_video(type_key)?;
-        if input_type(type_key).map_or(false, |t| t.key == "camera") {
-            return Err("La cámara aún no está migrada: falta la selección del dispositivo.".into());
-        }
         let obs = self.obs()?.clone();
         let uid = self.model.add_input(type_key, name, &base, video)?;
         let result = (|| -> Result<InputHandle, String> {
@@ -357,6 +358,10 @@ impl Engine {
             }
             let s = Settings::from_json(&obs, &st.to_string())?;
             let source = Source::create(&obs, &kind, &format!("{} [{uid}]", inp.name), Some(&s))?;
+            if type_key == "camera" && st.get("video_device_id").is_none() {
+                // sin elegir dispositivo la camara sale negra: se usa el primero (o el que coincida con `value`)
+                pick_camera(&source, camera_hint.unwrap_or(""))?;
+            }
             let mut h = InputHandle { audio: None, filters: vec![], source, scene: None, channel: None, transform: Transform::default(), extra: Map::new() };
             if !video || kind == "dshow_input" || obs.source_flags(&kind) & 2 != 0 {
                 h.source.set_audio_mixers(ROUTE_DEFAULT); // cada fuente nueva va solo al Master
@@ -394,7 +399,7 @@ impl Engine {
     /// Agrega un input a partir del dato simple de la interfaz (ruta, direccion o texto).
     pub fn add_input_value(&mut self, type_key: &str, value: &str) -> Result<u32, String> {
         let st = crate::types::settings_from_value(type_key, value)?;
-        self.add_input(type_key, None, Some(&st))
+        self.add_input_hint(type_key, None, Some(&st), (type_key == "camera").then_some(value.trim()))
     }
 
     pub fn rename_input(&mut self, uid: u32, name: &str) {
@@ -1203,6 +1208,18 @@ fn copy_helpers(obs_dir: &Path) {
             }
         }
     }
+}
+
+/// Pone la camara que coincide con `hint` (parte del nombre); sin pista, la primera de la lista.
+fn pick_camera(source: &Source, hint: &str) -> Result<(), String> {
+    let list = source.list_options("video_device_id");
+    if list.is_empty() {
+        return Err("No se encontró ninguna cámara conectada.".into());
+    }
+    let h = hint.to_lowercase();
+    let (name, value) = list.iter().find(|(n, _)| h.is_empty() || n.to_lowercase().contains(&h)).ok_or_else(|| format!("Ninguna cámara coincide con '{hint}'. Disponibles: {}.", list.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(", ")))?;
+    eprintln!("Dispositivo elegido: {name}");
+    source.update_json(&serde_json::json!({"video_device_id": value}).to_string())
 }
 
 fn home_dir() -> PathBuf {

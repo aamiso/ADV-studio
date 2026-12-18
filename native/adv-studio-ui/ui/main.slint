@@ -291,7 +291,7 @@ export component MainWindow inherits Window {
                             Text { text: root.message; color: #fbbf24; font-size: 12px; overflow: elide; }
                             HorizontalLayout { spacing: 8px;
                                 kind := ComboBox { model: root.type-labels; width: 230px; }
-                                value := LineEdit { placeholder-text: "Ruta del archivo, direccion o texto"; horizontal-stretch: 1; }
+                                value := LineEdit { placeholder-text: "Ruta, direccion, texto o nombre de la camara"; horizontal-stretch: 1; }
                             }
                             HorizontalLayout { spacing: 8px; alignment: start;
                                 Btn { text: "Agregar input"; width: 130px; enabled: root.video-active; clicked => { root.add-input(kind.current-index, value.text); } }

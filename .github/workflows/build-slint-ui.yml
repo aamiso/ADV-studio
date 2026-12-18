@@ -57,10 +57,23 @@ jobs:
             if ($o -match "UI_ENGINE_STILL_REFERENCED") { $fallos += "$tag el motor no se cerro" }
           }
           if ($fallos) { throw ("FALLOS: " + ($fallos -join "; ")) }
+      - name: Armar carpeta lista para usar (programa + libobs)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/ADV-Studio | Out-Null
+          Copy-Item native/target/release/adv-studio-ui.exe dist/ADV-Studio/ADV-Studio.exe
+          Copy-Item -Recurse obsx/pylibobs/_libs/windows/x86_64 dist/ADV-Studio/libobs
+          Copy-Item obsx/pylibobs/_libs/windows/x86_64/obs-ffmpeg-mux.exe dist/ADV-Studio/
+          "Abre ADV-Studio.exe. La configuracion se guarda en %APPDATA%\ADV-Studio-Slint" | Set-Content dist/ADV-Studio/LEEME.txt
+          # el programa debe iniciar solo, sin indicar la carpeta de libobs
+          Remove-Item Env:OBS_BIN -ErrorAction SilentlyContinue
+          $p = Start-Process dist/ADV-Studio/ADV-Studio.exe -ArgumentList "--auto-exit" -PassThru -Wait -RedirectStandardOutput dist/solo.txt
+          Get-Content dist/solo.txt | Select-String "UI_REPORT|UI_SELFTEST|Motor libobs" | ForEach-Object { $_.Line }
+          if ((Get-Content dist/solo.txt -Raw) -notmatch "UI_SELFTEST ok=true") { throw "el paquete no arranca solo con libobs" }
       - uses: actions/upload-artifact@v4
         with:
           name: ADV-Studio-Slint-windows
-          path: native/target/release/adv-studio-ui.exe
+          path: dist/ADV-Studio
           if-no-files-found: error
       - name: Guardar capturas y salidas en la rama capturas-slint
         if: always()

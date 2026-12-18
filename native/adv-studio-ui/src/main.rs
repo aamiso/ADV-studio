@@ -60,8 +60,13 @@ fn main() -> Result<(), slint::PlatformError> {
     let bench: Option<u64> = value("--bench").and_then(|v| v.parse().ok()); // N segundos de medicion
     // CI (--auto-exit) no toca la configuracion del usuario: arranca limpio y no guarda
     let (cfg, project, note) = if flag("--auto-exit") { Default::default() } else { config::load(&config::config_path(), &config::python_config_path()) };
-    let mut eng = match value("--obs-dir").or_else(|| std::env::var("OBS_BIN").ok()) {
-        Some(d) => Engine::start_with(&PathBuf::from(d), cfg),
+    // carpeta de libobs: --obs-dir, la variable OBS_BIN o la carpeta "libobs" junto al programa
+    let obs_dir = value("--obs-dir").or_else(|| std::env::var("OBS_BIN").ok()).map(PathBuf::from).or_else(|| {
+        let d = std::env::current_exe().ok()?.parent()?.join("libobs");
+        d.join("obs.dll").exists().then_some(d)
+    });
+    let mut eng = match obs_dir {
+        Some(d) => Engine::start_with(&d, cfg),
         None => Engine::not_started(),
     };
     let mut startup_msg = note.unwrap_or_default();

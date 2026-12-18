@@ -51,6 +51,7 @@ pub fn settings_from_value(type_key: &str, value: &str) -> Result<serde_json::Va
         "video" => { need("la ruta del video")?; json!({"local_file": v, "is_local_file": true, "looping": false}) }
         "stream" => { need("la dirección del stream")?; json!({"input": v, "is_local_file": false}) }
         "text" => json!({"text": value}),
+        "camera" => json!({}), // el dispositivo se elige con la pista del texto (ver Engine::add_input_value)
         _ => json!({}),
     })
 }

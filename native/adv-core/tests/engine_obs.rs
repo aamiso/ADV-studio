@@ -40,7 +40,7 @@ fn escenas_inputs_y_transiciones_con_libobs_real() {
     assert_eq!(e.input_size(img), (64, 32), "libobs no cargo la imagen");
     let txt = e.add_input_value("text", "Hola").expect("texto");
     let color = e.add_input("raw:color_source_v3", Some("Fondo"), None).expect("color");
-    assert!(e.add_input("camera", None, None).is_err(), "la camara no debe fingir que funciona");
+    assert!(e.add_input("camera", None, None).unwrap_err().contains("ninguna c"), "sin camara conectada debe avisarlo");
     assert_eq!(e.model().inputs.len(), 3, "un input fallido no debe quedar en el modelo");
 
     e.ensure_default_scene().expect("escena inicial");

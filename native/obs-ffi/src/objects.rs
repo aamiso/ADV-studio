@@ -88,6 +88,32 @@ impl Source {
         unsafe { (self.obs.api().source_update)(self.ptr, st.ptr) };
         Ok(())
     }
+    /// Opciones de una propiedad de lista de la fuente (por ejemplo `video_device_id`): (nombre, valor).
+    /// Las desactivadas y las sin valor no se devuelven.
+    pub fn list_options(&self, prop: &str) -> Vec<(String, String)> {
+        let a = self.obs.api();
+        let Ok(name) = CString::new(prop) else { return vec![] };
+        let props = unsafe { (a.source_properties)(self.ptr) };
+        if props.is_null() {
+            return vec![];
+        }
+        let mut out = vec![];
+        let p = unsafe { (a.properties_get)(props, name.as_ptr()) };
+        if !p.is_null() {
+            for i in 0..unsafe { (a.list_count)(p) } {
+                let (n, v) = unsafe { ((a.list_name)(p, i), (a.list_string)(p, i)) };
+                if n.is_null() || v.is_null() || unsafe { (a.list_disabled)(p, i) } {
+                    continue;
+                }
+                let v = unsafe { CStr::from_ptr(v) }.to_string_lossy().into_owned();
+                if !v.is_empty() {
+                    out.push((unsafe { CStr::from_ptr(n) }.to_string_lossy().into_owned(), v));
+                }
+            }
+        }
+        unsafe { (a.properties_destroy)(props) }; // las opciones ya se copiaron
+        out
+    }
     pub fn set_volume(&self, v: f32) {
         unsafe { (self.obs.api().source_set_volume)(self.ptr, v) }
     }
