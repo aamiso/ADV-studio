@@ -67,6 +67,22 @@ pub fn parse_resolution(text: &str) -> (u32, u32) {
     ok().unwrap_or((1280, 720))
 }
 
+/// Donde puede estar libobs (carpeta con obs.dll), mirando junto al programa y en la instalacion de la version Python
+/// (la del release: apps/ADV-Transmiter-Studio/_internal/pylibobs/_libs/windows/x86_64). Devuelve la primera que existe.
+pub fn find_obs_dir(exe_dir: &Path) -> Option<PathBuf> {
+    const PY: &str = "_internal/pylibobs/_libs/windows/x86_64";
+    let rel = [
+        "libobs".to_string(),
+        ".".to_string(),
+        PY.to_string(),
+        format!("../ADV-Transmiter-Studio/{PY}"),
+        format!("../../apps/ADV-Transmiter-Studio/{PY}"),
+        format!("apps/ADV-Transmiter-Studio/{PY}"),
+        format!("../apps/ADV-Transmiter-Studio/{PY}"),
+    ];
+    rel.iter().map(|r| exe_dir.join(r)).find(|d| d.join("obs.dll").exists())
+}
+
 /// %APPDATA%\ADV-Studio-Slint (otra carpeta que la de Python: las dos apps no se pisan).
 pub fn config_path() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
@@ -171,6 +187,25 @@ mod tests {
         assert_eq!(c3, Config::default());
         assert!(note.unwrap().contains("No se pudo leer"));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn busca_libobs_en_varios_lugares() {
+        let base = std::env::temp_dir().join(format!("adv_obs_{}", std::process::id()));
+        let mk = |p: &str| {
+            let d = base.join(p);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("obs.dll"), b"x").unwrap();
+            d
+        };
+        let exe = base.join("apps/ADV-Studio-Slint");
+        std::fs::create_dir_all(&exe).unwrap();
+        assert_eq!(find_obs_dir(&exe), None);
+        let py = mk("apps/ADV-Transmiter-Studio/_internal/pylibobs/_libs/windows/x86_64");
+        assert_eq!(find_obs_dir(&exe).map(|d| d.canonicalize().unwrap()), Some(py.canonicalize().unwrap()), "junto a la version Python");
+        let own = mk("apps/ADV-Studio-Slint/libobs");
+        assert_eq!(find_obs_dir(&exe).map(|d| d.canonicalize().unwrap()), Some(own.canonicalize().unwrap()), "la propia gana");
+        std::fs::remove_dir_all(base).ok();
     }
 
     #[test]

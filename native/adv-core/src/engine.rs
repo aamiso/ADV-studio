@@ -28,7 +28,7 @@ impl EngineStatus {
     }
     pub fn text(&self) -> String {
         match self {
-            EngineStatus::NotStarted => "Motor libobs: no iniciado (indica la carpeta con --obs-dir o OBS_BIN)".into(),
+            EngineStatus::NotStarted => "Motor libobs no encontrado. Copia la carpeta \"libobs\" junto a ADV-Studio-Slint.exe (o ponlo dentro de la carpeta de la version Python).".into(),
             EngineStatus::Running { version } => format!("Motor libobs {version} activo"),
             EngineStatus::Failed(e) => format!("Motor libobs con error: {e}"),
         }
