@@ -5,6 +5,7 @@ pub mod mixer;
 pub mod model;
 pub mod outputs;
 pub mod project;
+pub mod shortcuts;
 pub mod transform;
 pub mod types;
 

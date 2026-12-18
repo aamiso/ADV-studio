@@ -251,6 +251,12 @@ impl Engine {
     pub fn stats(&self) -> Option<Stats> {
         self.obs.as_ref().map(|o| o.stats())
     }
+    /// Elige la capa que se edita en la Vista previa (como las teclas 1 a 9).
+    pub fn select_entry(&mut self, scene: u32, eid: u32) {
+        if self.model.scene(scene).map_or(false, |s| s.entries.iter().any(|e| e.eid == eid)) {
+            self.selected = Some((scene, eid));
+        }
+    }
     pub fn selected(&self) -> Option<(u32, u32)> {
         self.selected
     }

@@ -21,3 +21,6 @@ Un solo encoder de video x264 (CBR, keyint 2 s, veryfast, high) compartido; un e
 - Guardado y carga de la configuracion con la interfaz real (la autoprueba de CI no guarda). La logica esta probada con pruebas unitarias de archivos temporales.
 - Detener una grabacion bloquea la ventana hasta que libobs cierre el archivo (normalmente menos de un segundo, maximo 10 s).
 - Cambiar la resolucion o los fps se aplica al reiniciar; el cambio en caliente no esta migrado.
+
+## Atajos de teclado (agregado)
+Mismas acciones y teclas por defecto que shortcuts.py (Enter = Corte, Espacio = Transicion, Ctrl+R = Grabar, 1 a 9 eligen la capa n de la escena en Vista previa) y las que el usuario cambio en `config["shortcuts"]` (se leen de la configuracion importada). Un cuadro de texto con foco se queda con sus teclas (no corta al escribir). Overlays, Multiview, Titulo, Biblia, Subtitulos y Lista avisan "aun no esta migrada". No esta migrada la ventana para cambiar las teclas ni el aviso de teclas repetidas en la interfaz (la regla `conflicts` ya existe y esta probada). Verificado: pruebas unitarias de teclas y la autoprueba de CI (Enter corta, Ctrl+1 avisa). No verificado: teclado fisico real (Ctrl+letra llega como caracter de control en Windows; se normalizo pero solo se probo con la funcion, no con pulsaciones).

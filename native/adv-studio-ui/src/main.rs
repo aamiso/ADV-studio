@@ -8,7 +8,7 @@ mod diag;
 mod native_view;
 mod video;
 
-use adv_core::{config, Engine};
+use adv_core::{config, shortcuts, Engine};
 use adv_core::mixer::{meter_fraction, FLOOR_DB};
 use slint::{Model, ModelRc, VecModel};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -289,6 +289,7 @@ fn wire(ui: &MainWindow, engine: &Eng, type_keys: &Rc<Vec<String>>) {
                 let r: Result<(), String> = (|| { let $e = &mut *engine.borrow_mut(); $body })();
                 ui.set_message(r.err().unwrap_or_default().into());
                 refresh(&ui, &engine.borrow());
+                ui.invoke_focus_keys();
             });
         }};
     }
@@ -297,7 +298,7 @@ fn wire(ui: &MainWindow, engine: &Eng, type_keys: &Rc<Vec<String>>) {
     act!(on_new_scene, |e| e.new_scene(None).map(|_| ()));
     act!(on_dup_scene, |e| cur(e).ok_or("No hay escena en Vista previa".to_string()).and_then(|s| e.duplicate_scene(s)).map(|_| ()));
     act!(on_remove_scene, |e| cur(e).ok_or("No hay escena en Vista previa".to_string()).and_then(|s| e.remove_scene(s)));
-    act!(on_take, |e, key| e.take(key.as_str(), 500).map(|_| ()));
+    act!(on_take, |e, key| { let ms = e.config().transition_ms; e.take(key.as_str(), ms).map(|_| ()) });
     act!(on_input_remove, |e, id| e.remove_input(id as u32));
     act!(on_input_use, |e, id| cur(e).ok_or("No hay escena en Vista previa".to_string()).and_then(|s| e.scene_add(s, id as u32)).map(|_| ()));
     act!(on_entry_remove, |e, id| cur(e).ok_or("-".to_string()).and_then(|s| e.scene_remove(s, id as u32)));
@@ -312,6 +313,36 @@ fn wire(ui: &MainWindow, engine: &Eng, type_keys: &Rc<Vec<String>>) {
         let s = cur(e).ok_or("-".to_string())?;
         let v = e.model().scene(s).and_then(|s| s.entries.iter().find(|x| x.eid == id as u32)).map_or(false, |x| x.locked);
         e.scene_set_locked(s, id as u32, !v)
+    });
+    // ---- atajos de teclado (mismas teclas que la version Python) ----
+    ui.on_key({
+        let (weak, engine) = (ui.as_weak(), Rc::downgrade(engine));
+        move |text, ctrl, alt, shift| {
+            let (Some(ui), Some(engine)) = (weak.upgrade(), engine.upgrade()) else { return };
+            let Some(chord) = shortcuts::chord_of_event(&text, ctrl, alt, shift) else { return };
+            if let Some(n) = shortcuts::number_key(&chord) {
+                // 1 a 9: elige la capa n de la escena en Vista previa
+                let mut e = engine.borrow_mut();
+                let pick = e.model().preview.and_then(|p| e.model().scene(p).map(|s| (p, s.entries.iter().rev().nth(n - 1).map(|x| x.eid))));
+                if let Some((sc, Some(eid))) = pick {
+                    e.select_entry(sc, eid);
+                    refresh(&ui, &e);
+                }
+                return;
+            }
+            let map = shortcuts::merged(engine.borrow().config().extra.get("shortcuts"));
+            let Some(action) = shortcuts::action_for(&map, &chord) else { return };
+            match action {
+                "cut" => ui.invoke_take("cut".into()),
+                "effect" => {
+                    let k = engine.borrow().config().transition.clone();
+                    ui.invoke_take(k.into())
+                }
+                "record" => ui.invoke_toggle_record(),
+                "stream" => ui.invoke_toggle_stream(),
+                other => ui.set_message(format!("«{}» aún no está migrada a esta versión.", shortcuts::label(other)).into()),
+            }
+        }
     });
     // ---- grabar, transmitir y configuracion ----
     act!(on_toggle_record, |e| if e.recording() { e.stop_recording(); Ok(()) } else { e.start_recording().map(|_| ()) });
@@ -480,6 +511,13 @@ fn selftest(ui: &MainWindow, engine: &Eng, keys: &[String]) -> Result<(), String
     ui.invoke_new_scene();
     ui.invoke_dup_scene();
     ensure(ui.get_scenes().row_count() == n0 + 2, "escenas nueva y copia")?;
+    // atajos: Enter corta la escena en Vista previa a En vivo; Ctrl+1 (Overlay, no migrado) avisa sin fingir
+    let other = (0..ui.get_scenes().row_count()).filter_map(|i| ui.get_scenes().row_data(i)).find(|r| !r.text.contains("[EN VIVO]")).ok_or("sin otra escena")?;
+    ui.invoke_scene_clicked(other.id);
+    ui.invoke_key("\n".into(), false, false, false);
+    ensure(engine.borrow().model().program == Some(other.id as u32), "Enter no corto a En vivo")?;
+    ui.invoke_key("1".into(), true, false, false);
+    ensure(ui.get_message().contains("aún no está migrada"), "Ctrl+1 debe avisar que Overlay no esta migrado")?;
     let mic = keys.iter().position(|k| k == "mic").ok_or("no hay tipo mic")?;
     ui.invoke_add_input(mic as i32, "".into());
     ensure(ui.get_message().is_empty(), &format!("agregar mic: {}", ui.get_message()))?;

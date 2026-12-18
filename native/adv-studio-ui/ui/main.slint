@@ -119,6 +119,14 @@ component Strip inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
+    callback key(string, bool, bool, bool);
+    // las teclas llegan aqui; un cuadro de texto con foco se queda con las suyas (Enter o Espacio no cortan al escribir)
+    public function focus-keys() { keys.focus(); }
+    keys := FocusScope {
+        width: 0px; height: 0px;
+        init => { self.focus(); }
+        key-pressed(e) => { root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift); accept }
+    }
     in property <string> engine-text;
     in property <bool> engine-ok;
     in property <string> app-version;
