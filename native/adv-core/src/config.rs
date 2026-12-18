@@ -117,9 +117,9 @@ pub fn render(cfg: &Config, p: &Project) -> Result<String, String> {
     serde_json::to_string_pretty(&serde_json::json!({"config": c, "inputs": inputs})).map_err(|e| e.to_string())
 }
 
-/// Lee la configuracion propia; si no existe, la de Python (solo lectura); si tampoco, valores por defecto.
-pub fn load(own: &Path, python: &Path) -> (Config, Project, Option<String>) {
-    for (path, from_python) in [(own, false), (python, true)] {
+/// Lee solo la configuracion propia; si no existe, valores por defecto. Nunca lee la de Python.
+pub fn load(own: &Path, _python: &Path) -> (Config, Project, Option<String>) {
+    for (path, from_python) in [(own, false)] {
         match std::fs::read_to_string(path) {
             Ok(t) => match parse(&t) {
                 Ok((c, p)) => return (c, p, from_python.then(|| format!("Se importo la configuracion de la version Python ({})", path.display()))),
