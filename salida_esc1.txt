@@ -1,0 +1,143 @@
+info: CPU Name: AMD EPYC 7763 64-Core Processor                
+info: CPU Speed: 2445MHz
+info: Physical Cores: 2, Logical Cores: 4
+info: Physical Memory: 16378MB Total, 13449MB Free
+info: Windows Version: 10.0 Build 26100 (release: 24H2; revision: 34034; 64-bit)
+info: Running as administrator: true
+info: Windows 10/11 Gaming Features:
+info: 	Game Mode: Probably On (no reg key set)
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) created
+info: ---------------------------------
+info: Initializing D3D11...
+info: Available Video Adapters: 
+info: Loading up D3D11 on adapter Microsoft Basic Render Driver (0)
+info: D3D11 loaded successfully, feature level used: b000
+info: DXGI increase maximum frame latency success
+debug: set_priority: SetGPUThreadPriority failed
+info: D3D11 GPU priority setup failed (not admin?)
+info: ---------------------------------
+info: video settings reset:
+	base resolution:   1280x720
+	output resolution: 1280x720
+	downscale filter:  Bicubic
+	fps:               30/1
+	format:            NV12
+	YUV mode:          Rec. 709/Partial
+info: NV12 texture support not available
+info: P010 texture support not available
+info: ---------------------------------
+info: audio settings reset:
+	samples per sec: 44100
+	speakers:        2
+	max buffering:   1044 milliseconds
+	buffering type:  dynamically increasing
+debug: ---------------------------------
+debug: Loading module: aja.dll
+warning: No AJA devices found, skipping loading AJA plugin
+warning: Failed to initialize module 'aja.dll'
+debug: ---------------------------------
+debug: Loading module: coreaudio-encoder.dll
+warning: [CoreAudio encoder]: CoreAudio AAC encoder not installed on the system or couldn't be loaded
+debug: ---------------------------------
+debug: Loading module: image-source.dll
+debug: ---------------------------------
+debug: Loading module: obs-ffmpeg.dll
+debug: amf_load: No AMF library
+debug: ---------------------------------
+debug: Loading module: obs-filters.dll
+debug: ---------------------------------
+debug: Loading module: obs-nvenc.dll
+info: LoadLibrary failed for 'nvEncodeAPI64.dll': The specified module could not be found.
+ (126)
+info: NVENC not supported
+warning: Failed to initialize module 'obs-nvenc.dll'
+debug: ---------------------------------
+debug: Loading module: obs-outputs.dll
+debug: ---------------------------------
+debug: Loading module: obs-qsv11.dll
+debug: ---------------------------------
+debug: Loading module: obs-text.dll
+debug: ---------------------------------
+debug: Loading module: obs-transitions.dll
+debug: ---------------------------------
+debug: Loading module: obs-webrtc.dll
+debug: ---------------------------------
+debug: Loading module: obs-x264.dll
+debug: ---------------------------------
+debug: Loading module: rtmp-services.dll
+debug: ---------------------------------
+debug: Loading module: text-freetype2.dll
+debug: ---------------------------------
+debug: Loading module: vlc-video.dll
+info: [vlc-video]: Couldn't find VLC installation, VLC video source disabled
+debug: ---------------------------------
+debug: Loading module: win-capture.dll
+warning: update_hook_file: source graphics-hook64.dll missing
+warning: update_hook_file: source graphics-hook32.dll missing
+debug: ---------------------------------
+debug: Loading module: win-dshow.dll
+debug: ---------------------------------
+debug: Loading module: win-wasapi.dll
+debug: source 'transicion fade' (fade_transition) created
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'composicion 1' (scene) created
+info: [rtmp-services plugin] Successfully updated file 'services.json' (version 296)
+info: [rtmp-services plugin] Successfully updated package (version 296)
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'composicion 2' (scene) created
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'composicion 3' (scene) created
+debug: source 'transicion cut' (cut_transition) created
+info: [win-wasapi: 'Micrófono 1 [4]'] update settings:
+	device id: default
+	use device timing: 0
+debug: source 'Micrófono 1 [4]' (wasapi_input_capture) created
+debug: private source '3-Band Equalizer' (basic_eq_filter) created
+warning: [WASAPISource::TryInitialize]:[default] Failed GetDefaultAudioEndpoint: 80070490
+info: WASAPI: Device 'default' failed to start (source: Micrófono 1 [4])
+info: Device '' invalidated.  Retrying (source: Micrófono 1 [4])
+debug: - filter '3-Band Equalizer' (basic_eq_filter) added to source 'Micrófono 1 [4]'
+debug: - filter '3-Band Equalizer' (basic_eq_filter) removed from source 'Micrófono 1 [4]'
+debug: private source '3-Band Equalizer' destroyed
+debug: encoder 'adv_video' (obs_x264) created
+debug: encoder 'adv_audio_0' (ffmpeg_aac) created
+debug: output 'adv_rec' (ffmpeg_muxer) created
+info: ---------------------------------
+info: [x264 encoder: 'adv_video'] preset: veryfast
+info: [x264 encoder: 'adv_video'] profile: high
+info: [x264 encoder: 'adv_video'] settings:
+	rate_control: CBR
+	bitrate:      4000
+	buffer size:  4000
+	crf:          23
+	fps_num:      30
+	fps_den:      1
+	width:        1280
+	height:       720
+	keyint:       60
+
+info: ---------------------------------
+info: [FFmpeg aac encoder: 'adv_audio_0'] bitrate: 160, channels: 2, channel_layout: stereo, track: 1
+
+debug: Maximum interleaver batch size for 'adv_rec' calculated to be 4 packets
+info: [ffmpeg muxer: 'adv_rec'] Writing file 'C:\Users\runneradmin\Videos\culto-2026-12-18_02-53-19.mp4'...
+info: [ffmpeg muxer: 'adv_rec'] Output of file 'C:\Users\runneradmin\Videos\culto-2026-12-18_02-53-19.mp4' stopped
+info: Output 'adv_rec': stopping
+info: Output 'adv_rec': Total frames output: 46
+info: Output 'adv_rec': Total drawn frames: 66
+debug: output 'adv_rec' destroyed
+debug: encoder 'adv_audio_0' destroyed
+debug: encoder 'adv_video' destroyed
+UI_SELFTEST ok=true
+info: WASAPI: Device '' Terminated
+debug: source 'Micrófono 1 [4]' destroyed
+UI_REPORT draws=[132, 132] geometry_ok=true rects=[[30, 108, 419, 183], [621, 108, 419, 183]] dpi=96 scale=1 clicks=["preview:1", "preview:2", "program:1"]
+UI_CLOSING engine_refs=1
+debug: source 'transicion fade' destroyed
+debug: source 'transicion cut' destroyed
+debug: private source 'composicion 3' destroyed
+debug: private source 'composicion 2' destroyed
+debug: private source 'composicion 1' destroyed
+info: Freeing OBS context data
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) destroyed
+UI_SHUTDOWN_OK

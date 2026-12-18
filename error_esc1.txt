@@ -1,0 +1,2 @@
+[aac @ 000002214CA4BD80] Qavg: 65536.000
+[aac @ 000002214CA4BD80] 2 frames left in the queue on closing
