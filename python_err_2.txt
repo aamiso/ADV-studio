@@ -1,0 +1,2 @@
+QThreadStorage: entry 1 destroyed before end of thread 0x18f8b5a2490
+QThreadStorage: entry 0 destroyed before end of thread 0x18f8b5a2490

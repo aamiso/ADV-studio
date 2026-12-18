@@ -1,0 +1,6 @@
+version       n  CPU mediana %      CPU p95 %     RSS med MB privada max MB
+python        2           12.5           18.7            187            233
+slint         2           14.1           16.4             61             51
+slint_sin_motor    2            0.0            0.0             29              7
+slint_software    2            7.8           10.1             58             50
+(CPU en % de un nucleo; la PC tiene 4 nucleos logicos)

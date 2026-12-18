@@ -1,0 +1,15 @@
+
+== D:\a\ADV-studio\ADV-studio\mediciones\rendimiento_20261218_025755.csv  (40 filas)
+  cpu_app_pct                mediana      3.12   p95      5.08   max     11.92
+  cpu_total_pct              mediana      5.00   p95      8.46   max     14.53
+  ram_app_ws_mb              mediana    185.74   p95    185.76   max    185.76
+  ram_app_commit_mb          mediana    232.48   p95    232.51   max    232.51
+  gpu_app_3d_pct             mediana      1.92   p95      2.01   max      2.01
+  gpu_app_enc_pct            mediana      0.00   p95      0.00   max      0.00
+  render_ms_medio            mediana      0.57   p95      0.72   max      0.76
+  obs_fps                    mediana     30.00   p95     30.00   max     30.00
+  audio_cb_por_s             mediana    129.00   p95    132.00   max    132.00
+  interfaz_tick_ms_medio     mediana      0.10   p95      0.13   max      0.14
+  medicion_ms                mediana      0.43   p95      0.72   max      0.90
+  atrasados_nuevos           mediana      0.00   (suma de la sesi�n)
+  saltados_nuevos            mediana      0.00   (suma de la sesi�n)

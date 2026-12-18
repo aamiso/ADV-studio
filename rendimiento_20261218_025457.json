@@ -1,0 +1,203 @@
+{
+  "inicio": "2026-12-18T02:54:57",
+  "etiqueta": "",
+  "equipo": {
+    "sistema": "Windows-2025Server-10.0.26100-SP0",
+    "python": "3.12.10",
+    "nucleos_logicos": 4,
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "ram_total_mb": null,
+    "adaptadores_video": [
+      "Microsoft Hyper-V Video"
+    ]
+  },
+  "libobs": "33.0.0",
+  "video": "1280x720 a 30 fps",
+  "bitrate_video_kbps": 4000,
+  "bitrate_audio_kbps": 160,
+  "modulos_en_el_paquete": [
+    "aja",
+    "coreaudio-encoder",
+    "image-source",
+    "obs-ffmpeg",
+    "obs-filters",
+    "obs-nvenc",
+    "obs-outputs",
+    "obs-qsv11",
+    "obs-text",
+    "obs-transitions",
+    "obs-webrtc",
+    "obs-x264",
+    "rtmp-services",
+    "text-freetype2",
+    "vlc-video",
+    "win-capture",
+    "win-dshow",
+    "win-wasapi"
+  ],
+  "modulos_que_no_cargaron": [
+    [
+      "aja",
+      "obs_module_load() returned false"
+    ],
+    [
+      "obs-nvenc",
+      "obs_module_load() returned false"
+    ]
+  ],
+  "encoders": {
+    "lista": [
+      {
+        "id": "ffmpeg_aac",
+        "familia": "otro",
+        "nombre": "FFmpeg AAC",
+        "tipo": "audio",
+        "codec": "aac",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_svt_av1",
+        "familia": "otro",
+        "nombre": "SVT-AV1",
+        "tipo": "video",
+        "codec": "av1",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_aom_av1",
+        "familia": "otro",
+        "nombre": "AOM AV1",
+        "tipo": "video",
+        "codec": "av1",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_opus",
+        "familia": "otro",
+        "nombre": "FFmpeg Opus",
+        "tipo": "audio",
+        "codec": "opus",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_pcm_s16le",
+        "familia": "otro",
+        "nombre": "FFmpeg PCM (16-bit)",
+        "tipo": "audio",
+        "codec": "pcm_s16le",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_pcm_s24le",
+        "familia": "otro",
+        "nombre": "FFmpeg PCM (24-bit)",
+        "tipo": "audio",
+        "codec": "pcm_s24le",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_pcm_f32le",
+        "familia": "otro",
+        "nombre": "FFmpeg PCM (32-bit flotante)",
+        "tipo": "audio",
+        "codec": "pcm_f32le",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_alac",
+        "familia": "otro",
+        "nombre": "FFmpeg ALAC (24-bit)",
+        "tipo": "audio",
+        "codec": "alac",
+        "capacidades": "0"
+      },
+      {
+        "id": "ffmpeg_flac",
+        "familia": "otro",
+        "nombre": "FFmpeg FLAC (16-bit)",
+        "tipo": "audio",
+        "codec": "flac",
+        "capacidades": "0"
+      },
+      {
+        "id": "obs_x264",
+        "familia": "x264",
+        "nombre": "x264",
+        "tipo": "video",
+        "codec": "h264",
+        "capacidades": "20"
+      }
+    ],
+    "por_familia": {
+      "otro": [
+        "ffmpeg_aac",
+        "ffmpeg_svt_av1",
+        "ffmpeg_aom_av1",
+        "ffmpeg_opus",
+        "ffmpeg_pcm_s16le",
+        "ffmpeg_pcm_s24le",
+        "ffmpeg_pcm_f32le",
+        "ffmpeg_alac",
+        "ffmpeg_flac"
+      ],
+      "x264": [
+        "obs_x264"
+      ]
+    },
+    "nota": "Que un id aparezca significa que libobs lo registró. No prueba que funcione en este equipo: eso solo se sabe creando el encoder (etapa futura)."
+  },
+  "audio": {
+    "muestras_por_segundo": 44100,
+    "layout_parlantes": 2
+  },
+  "gpu_contadores_windows": "disponibles",
+  "metricas_no_disponibles": {
+    "audio_xruns": "libobs no expone cortes ni desbordes del hilo de audio",
+    "audio_latencia": "libobs no expone la latencia real de audio",
+    "espera_gil": "Python no mide cuánto espera cada llamada de audio por el GIL; solo se cuentan las llamadas",
+    "cpu_por_hilo": "no se mide el CPU por hilo (sería trabajo extra); solo proceso y equipo",
+    "gpu_otros_motores": "solo se registran los motores 3D y VideoEncode",
+    "red_bitrate_real": "pylibobs no declara el bitrate real enviado; hay cuadros perdidos y congestión"
+  },
+  "columnas": [
+    "t_s",
+    "hora",
+    "etiqueta",
+    "cpu_app_pct",
+    "cpu_total_pct",
+    "ram_app_ws_mb",
+    "ram_app_commit_mb",
+    "ram_total_pct",
+    "ram_total_usada_mb",
+    "gpu_app_3d_pct",
+    "gpu_app_enc_pct",
+    "gpu_total_3d_pct",
+    "gpu_total_enc_pct",
+    "gpu_app_mem_ded_mb",
+    "gpu_app_mem_comp_mb",
+    "obs_fps",
+    "render_ms_medio",
+    "cuadros_total",
+    "cuadros_atrasados",
+    "atrasados_nuevos",
+    "salida_cuadros_total",
+    "salida_cuadros_saltados",
+    "saltados_nuevos",
+    "transmitiendo",
+    "grabando",
+    "trans_cuadros_total",
+    "trans_cuadros_perdidos",
+    "trans_congestion",
+    "trans_reconectando",
+    "grab_cuadros_total",
+    "audio_inputs",
+    "audio_cb_por_s",
+    "audio_vm_cb_por_s",
+    "audio_master_db",
+    "pantallas_video",
+    "interfaz_tick_ms_medio",
+    "interfaz_tick_ms_max",
+    "interfaz_ticks",
+    "medicion_ms"
+  ]
+}

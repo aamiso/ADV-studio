@@ -1,0 +1,130 @@
+info: CPU Name: AMD EPYC 7763 64-Core Processor                
+info: CPU Speed: 2445MHz
+info: Physical Cores: 2, Logical Cores: 4
+info: Physical Memory: 16378MB Total, 13192MB Free
+info: Windows Version: 10.0 Build 26100 (release: 24H2; revision: 34034; 64-bit)
+info: Running as administrator: true
+info: Windows 10/11 Gaming Features:
+info: 	Game Mode: Probably On (no reg key set)
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) created
+info: ---------------------------------
+info: Initializing D3D11...
+info: Available Video Adapters: 
+info: Loading up D3D11 on adapter Microsoft Basic Render Driver (0)
+info: D3D11 loaded successfully, feature level used: b000
+info: DXGI increase maximum frame latency success
+debug: set_priority: SetGPUThreadPriority failed
+info: D3D11 GPU priority setup failed (not admin?)
+info: ---------------------------------
+info: video settings reset:
+	base resolution:   1280x720
+	output resolution: 1280x720
+	downscale filter:  Bicubic
+	fps:               30/1
+	format:            NV12
+	YUV mode:          Rec. 709/Partial
+info: NV12 texture support not available
+info: P010 texture support not available
+info: ---------------------------------
+info: audio settings reset:
+	samples per sec: 44100
+	speakers:        2
+	max buffering:   1044 milliseconds
+	buffering type:  dynamically increasing
+debug: ---------------------------------
+debug: Loading module: aja.dll
+warning: No AJA devices found, skipping loading AJA plugin
+warning: Failed to initialize module 'aja.dll'
+debug: ---------------------------------
+debug: Loading module: coreaudio-encoder.dll
+warning: [CoreAudio encoder]: CoreAudio AAC encoder not installed on the system or couldn't be loaded
+debug: ---------------------------------
+debug: Loading module: image-source.dll
+debug: ---------------------------------
+debug: Loading module: obs-ffmpeg.dll
+debug: amf_load: No AMF library
+debug: ---------------------------------
+debug: Loading module: obs-filters.dll
+debug: ---------------------------------
+debug: Loading module: obs-nvenc.dll
+info: LoadLibrary failed for 'nvEncodeAPI64.dll': The specified module could not be found.
+ (126)
+info: NVENC not supported
+warning: Failed to initialize module 'obs-nvenc.dll'
+debug: ---------------------------------
+debug: Loading module: obs-outputs.dll
+debug: ---------------------------------
+debug: Loading module: obs-qsv11.dll
+debug: ---------------------------------
+debug: Loading module: obs-text.dll
+debug: ---------------------------------
+debug: Loading module: obs-transitions.dll
+debug: ---------------------------------
+debug: Loading module: obs-webrtc.dll
+debug: ---------------------------------
+debug: Loading module: obs-x264.dll
+debug: ---------------------------------
+debug: Loading module: rtmp-services.dll
+debug: ---------------------------------
+debug: Loading module: text-freetype2.dll
+debug: ---------------------------------
+debug: Loading module: vlc-video.dll
+info: [vlc-video]: Couldn't find VLC installation, VLC video source disabled
+debug: ---------------------------------
+debug: Loading module: win-capture.dll
+warning: update_hook_file: source graphics-hook64.dll missing
+warning: update_hook_file: source graphics-hook32.dll missing
+debug: ---------------------------------
+debug: Loading module: win-dshow.dll
+debug: ---------------------------------
+debug: Loading module: win-wasapi.dll
+debug: source 'transicion fade' (fade_transition) created
+warning: Attempted to add Scene without specifying a canvas! Using default canvas instead.
+debug: private source 'composicion 1' (scene) created
+UI_BENCH t=1 fps=30.00 render_ms=0.428 total=47 lagged=0
+UI_BENCH t=2 fps=30.00 render_ms=0.462 total=77 lagged=0
+UI_BENCH t=3 fps=30.00 render_ms=0.505 total=107 lagged=0
+UI_BENCH t=4 fps=30.00 render_ms=0.464 total=137 lagged=0
+UI_BENCH t=5 fps=30.00 render_ms=0.449 total=167 lagged=0
+UI_BENCH t=6 fps=30.00 render_ms=0.452 total=197 lagged=0
+UI_BENCH t=7 fps=30.00 render_ms=0.439 total=227 lagged=0
+UI_BENCH t=8 fps=30.00 render_ms=0.430 total=257 lagged=0
+UI_BENCH t=9 fps=30.00 render_ms=0.424 total=287 lagged=0
+UI_BENCH t=10 fps=30.00 render_ms=0.433 total=317 lagged=0
+UI_BENCH t=11 fps=30.00 render_ms=0.438 total=347 lagged=0
+UI_BENCH t=12 fps=30.00 render_ms=0.415 total=377 lagged=0
+UI_BENCH t=13 fps=30.00 render_ms=0.402 total=407 lagged=0
+UI_BENCH t=14 fps=30.00 render_ms=0.416 total=437 lagged=0
+UI_BENCH t=15 fps=30.00 render_ms=0.398 total=467 lagged=0
+UI_BENCH t=16 fps=30.00 render_ms=0.408 total=497 lagged=0
+UI_BENCH t=17 fps=30.00 render_ms=0.396 total=527 lagged=0
+UI_BENCH t=18 fps=30.00 render_ms=0.396 total=557 lagged=0
+UI_BENCH t=19 fps=30.00 render_ms=0.406 total=587 lagged=0
+UI_BENCH t=20 fps=30.00 render_ms=0.404 total=617 lagged=0
+UI_BENCH t=21 fps=30.00 render_ms=0.395 total=647 lagged=0
+UI_BENCH t=22 fps=30.00 render_ms=0.377 total=677 lagged=0
+UI_BENCH t=23 fps=30.00 render_ms=0.380 total=707 lagged=0
+UI_BENCH t=24 fps=30.00 render_ms=0.385 total=737 lagged=0
+UI_BENCH t=25 fps=30.00 render_ms=0.417 total=767 lagged=0
+UI_BENCH t=26 fps=30.00 render_ms=0.404 total=797 lagged=0
+UI_BENCH t=27 fps=30.00 render_ms=0.435 total=827 lagged=0
+UI_BENCH t=28 fps=30.00 render_ms=0.404 total=857 lagged=0
+UI_BENCH t=29 fps=30.00 render_ms=0.393 total=887 lagged=0
+UI_BENCH t=30 fps=30.00 render_ms=0.408 total=917 lagged=0
+UI_BENCH t=31 fps=30.00 render_ms=0.411 total=947 lagged=0
+UI_BENCH t=32 fps=30.00 render_ms=0.415 total=977 lagged=0
+UI_BENCH t=33 fps=30.00 render_ms=0.410 total=1007 lagged=0
+UI_BENCH t=34 fps=30.00 render_ms=0.400 total=1037 lagged=0
+UI_BENCH t=35 fps=30.00 render_ms=0.421 total=1067 lagged=0
+UI_BENCH t=36 fps=30.00 render_ms=0.433 total=1097 lagged=0
+UI_BENCH t=37 fps=30.00 render_ms=0.411 total=1127 lagged=0
+UI_BENCH t=38 fps=30.00 render_ms=0.412 total=1157 lagged=0
+UI_BENCH t=39 fps=30.00 render_ms=0.409 total=1187 lagged=0
+UI_BENCH t=40 fps=30.00 render_ms=0.401 total=1217 lagged=0
+UI_BENCH_END
+UI_CLOSING engine_refs=1
+debug: source 'transicion fade' destroyed
+debug: private source 'composicion 1' destroyed
+info: Freeing OBS context data
+debug: canvas 'Main' (6c69626f-6273-4c00-9d88-c5136d61696e) destroyed
+UI_SHUTDOWN_OK
