@@ -1,6 +1,9 @@
 name: Prueba del sistema de medicion
 
 on:
+  push:
+    branches: [hibrido/adv-studio]
+    paths: ['tools/medicion/**', '.github/workflows/prueba-medicion.yml']
   workflow_dispatch:
 
 jobs:
