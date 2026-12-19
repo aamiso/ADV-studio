@@ -42,7 +42,8 @@ function Get-TiemposSistema {
 function Get-IdsDelArbol([int]$raiz) {
     $ids = [System.Collections.Generic.HashSet[int]]::new()
     [void]$ids.Add($raiz)
-    $todos = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)
+    # conhost.exe es la consola de Windows, no parte del programa: se excluye.
+    $todos = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne 'conhost.exe' } | Select-Object ProcessId, ParentProcessId)
     do {
         $cambio = $false
         foreach ($p in $todos) {
@@ -119,6 +120,7 @@ for ($s = 1; $s -le $total; $s++) {
     $cpuNucleos = $m.CpuSeg / $dt * 100          # 100 = un núcleo completo
     $filas.Add([pscustomobject]@{
         segundo = $s
+        usada = ($s -gt $Descartar)
         cpu_sistema_pct = $cpuSistema
         cpu_app_nucleos_pct = $cpuNucleos
         cpu_app_equipo_pct = $cpuNucleos / $nucleos
@@ -140,9 +142,9 @@ function Max($campo) { [double](($usadas | Measure-Object -Property $campo -Maxi
 New-Item -ItemType Directory -Force -Path $Salida | Out-Null
 $etiqueta = ($Version -replace '[^A-Za-z0-9._-]', '_')
 $detalle = Join-Path $Salida "medicion_$($Escenario)_$($etiqueta)_ronda$Ronda.csv"
-$lineas = @("segundo;cpu_sistema_pct;cpu_app_nucleos_pct;cpu_app_equipo_pct;ram_ws_mb;ram_privada_mb;procesos")
+$lineas = @("segundo;cpu_sistema_pct;cpu_app_nucleos_pct;cpu_app_equipo_pct;ram_ws_mb;ram_privada_mb;procesos;usada")
 foreach ($f in $filas) {
-    $lineas += "$($f.segundo);$(Fmt $f.cpu_sistema_pct);$(Fmt $f.cpu_app_nucleos_pct);$(Fmt $f.cpu_app_equipo_pct);$(Fmt $f.ram_ws_mb);$(Fmt $f.ram_privada_mb);$($f.procesos)"
+    $lineas += "$($f.segundo);$(Fmt $f.cpu_sistema_pct);$(Fmt $f.cpu_app_nucleos_pct);$(Fmt $f.cpu_app_equipo_pct);$(Fmt $f.ram_ws_mb);$(Fmt $f.ram_privada_mb);$($f.procesos);$([int]$f.usada)"
 }
 [IO.File]::WriteAllLines($detalle, [string[]]$lineas, [Text.UTF8Encoding]::new($false))
 

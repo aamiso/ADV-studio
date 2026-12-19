@@ -75,14 +75,15 @@ En la carpeta `mediciones\resultados`:
 **Columnas del detalle** (`;` separa, el decimal es punto):
 
 ```
-segundo;cpu_sistema_pct;cpu_app_nucleos_pct;cpu_app_equipo_pct;ram_ws_mb;ram_privada_mb;procesos
+segundo;cpu_sistema_pct;cpu_app_nucleos_pct;cpu_app_equipo_pct;ram_ws_mb;ram_privada_mb;procesos;usada
 ```
 
 Ejemplo de formato (los valores son marcadores, no mediciones):
 
 ```
-1;x.x;x.x;x.x;xxx.x;xxx.x;2
-2;x.x;x.x;x.x;xxx.x;xxx.x;2
+1;x.x;x.x;x.x;xxx.x;xxx.x;2;0
+2;x.x;x.x;x.x;xxx.x;xxx.x;2;0
+3;x.x;x.x;x.x;xxx.x;xxx.x;2;1
 ```
 
 **Columnas del resumen acumulado:**
