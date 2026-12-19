@@ -1387,13 +1387,15 @@ class MainWindow(QMainWindow):
 def apply_style(app, cfg: dict):
     """Pone el estilo de toda la aplicación. Diseño nuevo (Fluent Blue, oscuro) salvo que se pida el clásico con
     --clasico o desde Herramientas; si Fluent Blue no carga, queda el clásico. Devuelve (colores, hoja de estilo)."""
-    fluent = bool(cfg.get("fluent_ui", True)) and "--clasico" not in sys.argv and fluent_ui.enable()
+    glass = bool(cfg.get("liquid_glass", False)) or "--glass" in sys.argv  # prueba; apagado por defecto
+    fluent = (bool(cfg.get("fluent_ui", True)) or glass) and "--clasico" not in sys.argv and fluent_ui.enable()
+    glass = glass and fluent  # el vidrio usa el diseño nuevo (barra superior y riel); sin él no se aplica
     dark = True if fluent else theme.is_dark(app)
-    qss = theme.build_qss(dark, fluent)
+    qss = theme.build_qss(dark, fluent, glass)
     if fluent:
         qss += "\n" + fluent_ui.qss(app.styleSheet())  # las reglas de Switch y Sidebar que acaba de poner Fluent Blue
     app.setStyleSheet(qss)
-    return theme.colors(dark, fluent), qss
+    return theme.colors(dark, fluent, glass), qss
 
 
 def main() -> int:
