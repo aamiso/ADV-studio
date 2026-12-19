@@ -58,7 +58,8 @@ try {
     Check "Cuenta el proceso hijo" ([int]$r.procesos_max -eq 2) "procesos máximos $($r.procesos_max), esperado 2"
     Check "Muestras útiles = 30" ([int]$r.muestras_usadas -eq 30) "muestras $($r.muestras_usadas)"
     $lineas = @(Get-Content -Path $csv -Encoding UTF8).Count
-    Check "CSV detallado con cabecera + 30 filas" ($lineas -eq 31) "líneas $lineas"
+    $usadasCsv = @(Import-Csv -Path $csv -Delimiter ";" -Encoding UTF8 | Where-Object { $_.usada -eq "1" }).Count
+    Check "CSV detallado: cabecera + 33 filas, 30 marcadas como usadas" (($lineas -eq 34) -and ($usadasCsv -eq 30)) "líneas $lineas, usadas $usadasCsv"
     Check "Decimales con punto en el CSV" ((Get-Content -Path $csv -Encoding UTF8 | Select-Object -Skip 1 -First 1) -match '\d\.\d') "primera fila de datos"
 }
 catch {
