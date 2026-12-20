@@ -1,0 +1,17 @@
+[package]
+name = "adv-studio-ui"
+description = "ADV Studio (Slint): solo dibuja y emite eventos. La logica vive en adv-core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+adv-core = { path = "../adv-core" }
+slint = { version = "1.9", features = ["raw-window-handle-06"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi"] }
+
+[build-dependencies]
+slint-build = "1.9"

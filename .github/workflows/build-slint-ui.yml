@@ -1,0 +1,85 @@
+name: Slint + Rust (migracion)
+on:
+  push:
+    branches: [rediseno/adv-studio]
+    paths: ["native/**", ".github/workflows/build-slint-ui.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: native }
+      - name: Bajar libobs (rueda de pylibobs)
+        shell: pwsh
+        run: |
+          pip download pylibobs==33.0.0.2 --no-deps -d whl
+          Expand-Archive (Get-ChildItem whl/*.whl | Select -First 1).FullName -DestinationPath obsx -Force
+      - name: Pruebas (incluye iniciar y cerrar libobs 3 veces)
+        working-directory: native
+        shell: pwsh
+        run: |
+          $env:OBS_BIN = (Resolve-Path ../obsx/pylibobs/_libs/windows/x86_64).Path
+          cargo test --workspace --release -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "pruebas fallaron" }
+      - name: Compilar
+        working-directory: native
+        run: cargo build --workspace --release
+      - name: Diagnostico con libobs real (clics, tamano, cierre) a 100, 125 y 150 % de escala
+        shell: pwsh
+        run: |
+          pip install pillow
+          $env:OBS_BIN = (Resolve-Path obsx/pylibobs/_libs/windows/x86_64).Path
+          New-Item -ItemType Directory out -Force | Out-Null
+          $fallos = @()
+          foreach ($sf in "1", "1.25", "1.5") {
+            $env:SLINT_SCALE_FACTOR = $sf
+            $tag = "esc$sf"
+            $p = Start-Process native/target/release/adv-studio-ui.exe -ArgumentList "--auto-exit" -RedirectStandardOutput out/salida_$tag.txt -RedirectStandardError out/error_$tag.txt -PassThru
+            Start-Sleep 2.5
+            python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/antes_$tag.png')"
+            Start-Sleep 2.5
+            python -c "from PIL import ImageGrab; ImageGrab.grab().save('out/despues_$tag.png')"
+            if (-not $p.WaitForExit(20000)) { $p.Kill(); $fallos += "$tag no termino" }
+            $o = Get-Content out/salida_$tag.txt -Raw
+            "=== escala $sf (codigo $($p.ExitCode)) ==="; $o; Get-Content out/error_$tag.txt -Raw
+            if ($p.ExitCode -ne 0) { $fallos += "$tag codigo $($p.ExitCode)" }
+            if ($o -notmatch "UI_REPORT draws=\[[1-9]\d*, [1-9]\d*\] geometry_ok=true") { $fallos += "$tag geometria/dibujo" }
+            if ($o -notmatch 'clicks=\["preview:1", "preview:2", "program:1"\]') { $fallos += "$tag clics" }
+            if ($o -notmatch "UI_SHUTDOWN_OK") { $fallos += "$tag cierre" }
+            if ($o -notmatch "UI_SELFTEST ok=true") { $fallos += "$tag autoprueba de botones" }
+            if ($o -match "UI_ENGINE_STILL_REFERENCED") { $fallos += "$tag el motor no se cerro" }
+          }
+          if ($fallos) { throw ("FALLOS: " + ($fallos -join "; ")) }
+      - name: Armar carpeta lista para usar (programa + libobs)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/ADV-Studio-Slint | Out-Null
+          Copy-Item native/target/release/adv-studio-ui.exe dist/ADV-Studio-Slint/ADV-Studio-Slint.exe
+          Copy-Item -Recurse obsx/pylibobs/_libs/windows/x86_64 dist/ADV-Studio-Slint/libobs
+          Copy-Item obsx/pylibobs/_libs/windows/x86_64/obs-ffmpeg-mux.exe dist/ADV-Studio-Slint/
+          "Abre ADV-Studio-Slint.exe (no lo muevas fuera de esta carpeta: usa la carpeta libobs que esta junto a el). La configuracion se guarda en %APPDATA%\ADV-Studio-Slint" | Set-Content dist/ADV-Studio-Slint/LEEME.txt
+          # el programa debe iniciar solo, sin indicar la carpeta de libobs
+          Remove-Item Env:OBS_BIN -ErrorAction SilentlyContinue
+          $p = Start-Process dist/ADV-Studio-Slint/ADV-Studio-Slint.exe -ArgumentList "--auto-exit" -PassThru -Wait -RedirectStandardOutput dist/solo.txt
+          Get-Content dist/solo.txt | Select-String "UI_REPORT|UI_SELFTEST|Motor libobs" | ForEach-Object { $_.Line }
+          if ((Get-Content dist/solo.txt -Raw) -notmatch "UI_SELFTEST ok=true") { throw "el paquete no arranca solo con libobs" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ADV-Studio-Slint-windows
+          path: dist/ADV-Studio-Slint
+          if-no-files-found: error
+      - name: Guardar capturas y salidas en la rama capturas-slint
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p out ../c && cp out/* ../c/ && cd ../c && git init -q && git checkout -q -b capturas-slint
+          git config user.email actions@github.com && git config user.name actions
+          git add . && git commit -qm capturas
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" capturas-slint

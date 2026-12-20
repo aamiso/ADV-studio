@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QTabWidget, QFileD
 
 import config
 import fluent_ui
+import glass
 from core import speech
 from core.voice import VoiceSession
 
@@ -190,8 +191,12 @@ class VoiceController:
 
 
 def _card(kind: str = "") -> tuple[QFrame, QVBoxLayout]:
-    f = QFrame()
-    f.setObjectName("card")
+    if fluent_ui.on():
+        f = glass.GlassFrame(radius=10.0, alpha=150)
+        f.setKind(kind)
+    else:
+        f = QFrame()
+        f.setObjectName("card")
     f.setProperty("kind", kind)
     lay = QVBoxLayout(f)
     lay.setContentsMargins(8, 6, 8, 6)

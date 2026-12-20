@@ -1,0 +1,18 @@
+name: Medir rendimiento del vidrio
+on:
+  workflow_dispatch:
+  push:
+    branches: [rediseno/vidrio]
+    paths: [tools/bench_glass.py, glass.py, .github/workflows/medir-vidrio.yml]
+jobs:
+  medir:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - shell: bash
+        run: pip install "PySide6-Essentials==6.9.3"
+      - shell: bash
+        env: {QT_QPA_PLATFORM: offscreen}
+        run: python tools/bench_glass.py

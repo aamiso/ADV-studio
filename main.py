@@ -44,8 +44,10 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
                                QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
+import bench  # noqa: E402
 import config  # noqa: E402
 import fluent_ui  # noqa: E402
+import glass  # noqa: E402
 import sysmon  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
@@ -130,6 +132,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(860, 600)
         self._build_ui()
 
+        self.bench = None  # medición de rendimiento: solo existe si se activa (bench.py)
         self._sampler = sysmon.Sampler()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -138,10 +141,56 @@ class MainWindow(QMainWindow):
     # ==================================================================
     # Construcción de la ventana
     # ==================================================================
+    def _build_menus(self) -> None:
+        """Menús de escritorio con acciones que ya existen en ADV Studio."""
+        menu = self.menuBar()
+
+        file_menu = menu.addMenu("File")
+        file_menu.addAction("Configuración…", self.on_settings)
+        file_menu.addSeparator()
+        file_menu.addAction("Salir", self.close)
+
+        edit_menu = menu.addMenu("Edit")
+        edit_menu.addAction("Atajos de teclado…", self.edit_shortcuts)
+
+        view_menu = menu.addMenu("View")
+        view_menu.addAction("Multiview", self.open_multiview)
+        view_menu.addAction("Salida limpia", self.open_clean_output)
+
+    def _production_bar(self) -> QWidget:
+        bar = QFrame()
+        bar.setObjectName("productionBar")
+        bar.setFixedHeight(48)
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(14, 5, 14, 5)
+        h.setSpacing(10)
+
+        self.status = QLabel("Iniciando el motor…")
+        self.status.setObjectName("sub")
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status.setMinimumWidth(80)
+        h.addWidget(self.status, 1)
+
+        self.perf = QLabel("")
+        self.perf.setObjectName("sub")
+        h.addWidget(self.perf)
+
+        self.info = QLabel("")
+        self.info.setObjectName("sub")
+        h.addWidget(self.info)
+
+        h.addSpacing(8)
+        self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
+        self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
+        h.addWidget(self.rec_btn)
+        h.addWidget(self.stream_btn)
+        return bar
+
     def _build_ui(self) -> None:
         if fluent_ui.on():
-            self._build_ui_new()
+            self._build_ui_new()  # sin menú File/Edit/View: todo está en Herramientas, Configuración y Multiview
             return
+        self._build_menus()
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -212,12 +261,6 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(14, 8, 14, 8)
         h.setSpacing(8)
         self.add_btn = self._button("Agregar input", self.on_add_input)
-        self.rec_btn = self._button("Grabar", self.on_toggle_record, object_name="live")
-        self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="live")
-        self.status = QLabel("Iniciando el motor…")
-        self.status.setObjectName("sub")
-        self.info = QLabel("")
-        self.info.setObjectName("sub")
         settings_btn = QToolButton()
         settings_btn.setObjectName("gear")
         settings_btn.setText("Configuración")
@@ -231,16 +274,9 @@ class MainWindow(QMainWindow):
         tools_btn = self._button("Herramientas", lambda *_: None)
         tools_btn.setMenu(self._tools_menu())
         h.addWidget(tools_btn)
-        h.addWidget(self.rec_btn)
-        h.addWidget(self.stream_btn)
-        h.addSpacing(12)
-        h.addWidget(self.status, 1)
-        self.perf = QLabel("")
-        self.perf.setObjectName("sub")
-        h.addWidget(self.perf)
-        h.addWidget(self.info)
         h.addWidget(settings_btn)
         root.addWidget(bar)
+        root.insertWidget(0, self._production_bar())
 
         self._shortcuts_setup()
 
@@ -255,6 +291,13 @@ class MainWindow(QMainWindow):
         d.setFixedSize(28, 2)
         return d
 
+    @staticmethod
+    def _divider_v() -> QFrame:
+        d = QFrame()
+        d.setObjectName("divider")
+        d.setFixedWidth(2)
+        return d
+
     def _nav(self, text: str, slot, icon_name: str) -> QPushButton:
         b = fluent_ui.button(text, "ghost", icon=icon_name)
         b.setObjectName("nav")
@@ -263,8 +306,7 @@ class MainWindow(QMainWindow):
         return b
 
     def _top_bar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("topBar")
+        bar = QWidget()  # sin fondo ni línea: se ve el fondo común
         bar.setFixedHeight(56)
         h = QHBoxLayout(bar)
         h.setContentsMargins(16, 8, 16, 8)
@@ -294,8 +336,7 @@ class MainWindow(QMainWindow):
         return bar
 
     def _rail(self) -> QWidget:
-        rail = QFrame()
-        rail.setObjectName("rail")
+        rail = QWidget()
         rail.setFixedWidth(208)
         lay = QVBoxLayout(rail)
         lay.setContentsMargins(14, 16, 14, 14)
@@ -317,11 +358,10 @@ class MainWindow(QMainWindow):
         return rail
 
     def _transition_bar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("bar")
+        bar = glass.GlassFrame()
         v = QVBoxLayout(bar)
-        v.setContentsMargins(14, 8, 14, 8)
-        v.setSpacing(8)
+        v.setContentsMargins(14, 6, 14, 6)
+        v.setSpacing(6)
         h = QHBoxLayout()
         h.setSpacing(10)
         v.addLayout(h)
@@ -379,37 +419,40 @@ class MainWindow(QMainWindow):
             h.addWidget(b)
             self.overlay_btns.append(b)
         self.overlay_info = self._label("Ninguno activo", "sub")
-        self.overlay_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.overlay_info.setMinimumWidth(70)
+        self.overlay_info.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.overlay_info.setMinimumWidth(110)
         h.addSpacing(6)
         h.addWidget(self.overlay_info)
         h.addStretch(1)
         return bar
 
     def _build_ui_new(self) -> None:
-        self.setMinimumSize(1240, 700)  # con la barra lateral y el panel derecho, el centro necesita este ancho
-        central = QWidget()
+        self.setMinimumSize(1100, 600)  # el diseño se adapta a ventanas bajas: el mínimo real lo marca el contenido
+        central = glass.Backdrop()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._top_bar())
+        line = QFrame()  # única línea larga: separa la barra superior del resto
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: rgba(255,255,255,95); border: none;")
+        root.addWidget(line)
         body = QWidget()
         bl = QHBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(0)
         root.addWidget(body, 1)
-        bl.addWidget(self._rail())
 
         center = QWidget()
         cl = QVBoxLayout(center)
         cl.setContentsMargins(18, 16, 18, 16)
-        cl.setSpacing(12)
+        cl.setSpacing(14)
         bl.addWidget(center, 1)
 
-        # Vista previa y En vivo, lado a lado y más grandes; los controles de transición quedan debajo
+        # Vista previa | transición y overlays | En vivo, como en la distribución anterior
         top = QHBoxLayout()
-        top.setSpacing(18)
+        top.setSpacing(14)
         self.preview_video = NativeVideo()
         self.program_video = NativeVideo()
         self.preview_title = QLabel("VISTA PREVIA")
@@ -417,21 +460,34 @@ class MainWindow(QMainWindow):
         self.preview_player = PlayerBar(self.colors)
         self.program_player = PlayerBar(self.colors)
         top.addLayout(self._panel(self.preview_title, self.preview_video, "preview", self.preview_player), 1)
+        trans = glass.GlassFrame()
+        trans.setFixedWidth(120)
+        tl = self._transition_column()
+        tl.setContentsMargins(10, 8, 10, 8)
+        trans.setLayout(tl)
+        top.addWidget(trans, 0, Qt.AlignVCenter)  # la columna mide lo que su contenido; no se estira con el video
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
         cl.addLayout(top, 1)
-        cl.addWidget(self._transition_bar())
 
-        inputs = QFrame()
-        inputs.setObjectName("bar")
+        # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
+        inputs = glass.GlassFrame()
         il = QVBoxLayout(inputs)
-        il.setContentsMargins(14, 10, 14, 10)
-        il.setSpacing(6)
+        il.setContentsMargins(14, 12, 14, 10)
+        il.setSpacing(8)
+        mid = QHBoxLayout()
+        mid.setSpacing(14)
+        scenes = self._scene_panel()
+        scenes.setFixedWidth(190)
+        mid.addWidget(scenes)
+        mid.addWidget(self._divider_v())
+        right = QVBoxLayout()
+        right.setSpacing(6)
         head = QHBoxLayout()
         self.inputs_title = self._label("Inputs", "panelTitle")
         head.addWidget(self.inputs_title)
         head.addStretch(1)
         head.addWidget(self._label("Clic: vista previa · Espacio: transición · Enter: corte · 1 a 9: elegir", "sub"))
-        il.addLayout(head)
+        right.addLayout(head)
         self.tiles_row = QGridLayout()
         self.tiles_row.setContentsMargins(2, 2, 2, 2)
         self.tiles_row.setSpacing(8)
@@ -443,10 +499,22 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setFixedHeight(226)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        il.addWidget(scroll)
-        cl.addWidget(inputs)
+        scroll.setMinimumHeight(130)
+        right.addWidget(scroll, 1)
+        mid.addLayout(right, 1)
+        il.addLayout(mid, 1)
+        acts = QHBoxLayout()
+        acts.setSpacing(4)
+        self.add_btn = self._nav("Agregar input", self.on_add_input, "plus")
+        acts.addWidget(self.add_btn)
+        acts.addWidget(self._nav("Multiview", self.open_multiview, "layout"))
+        tools_btn = self._nav("Herramientas", lambda *_: None, "wand")
+        tools_btn.setMenu(self._tools_menu())
+        acts.addWidget(tools_btn)
+        acts.addStretch(1)
+        acts.addWidget(self._nav("Configuración", self.on_settings, "settings"))
+        il.addLayout(acts)
+        cl.addWidget(inputs, 3)  # el espacio que sobra es para escenas e inputs
 
         bl.addWidget(self._mixer_panel())
         self._shortcuts_setup()
@@ -596,15 +664,14 @@ class MainWindow(QMainWindow):
 
     def _mixer_panel(self) -> QWidget:
         new = fluent_ui.on()
-        outer = QFrame()
-        outer.setObjectName("dock" if new else "mixer")
+        outer = QWidget() if new else QFrame()
+        if not new:
+            outer.setObjectName("mixer")
         outer.setFixedWidth(330)
         ov = QVBoxLayout(outer)
         ov.setContentsMargins(*((14, 16, 14, 14) if new else (0, 0, 0, 0)))
         ov.setSpacing(12 if new else 0)
-        panel = QFrame() if new else QWidget()
-        if new:
-            panel.setObjectName("mixerCard")
+        panel = glass.GlassFrame() if new else QWidget()
         panel.setFixedHeight(280 if new else 268)
         ov.addWidget(panel)
         bible = QFrame()
@@ -660,13 +727,17 @@ class MainWindow(QMainWindow):
 
     def _transition_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
-        col.setSpacing(8)
-        col.addStretch(1)
+        small = fluent_ui.on()  # en el diseño nuevo la columna es compacta: así sobra espacio para video y escenas
+        col.setSpacing(5 if small else 8)
+        if not small:
+            col.addStretch(1)
 
         cut = QPushButton("Corte")
         cut.setObjectName("transition")
         cut.setFocusPolicy(Qt.NoFocus)
-        cut.setFixedWidth(112)
+        cut.setFixedWidth(96 if small else 112)
+        if small:
+            cut.setStyleSheet("QPushButton { padding: 5px 0; }")
         cut.clicked.connect(self.on_cut)
         col.addWidget(cut)
 
@@ -675,14 +746,16 @@ class MainWindow(QMainWindow):
         self.effect_btn = QPushButton("Fundido")
         self.effect_btn.setObjectName("transition")
         self.effect_btn.setFocusPolicy(Qt.NoFocus)
-        self.effect_btn.setFixedWidth(84)
+        self.effect_btn.setFixedWidth(68 if small else 84)
+        if small:
+            self.effect_btn.setStyleSheet("QPushButton { padding: 5px 0; }")
         self.effect_btn.clicked.connect(self.on_effect)
         self.effect_menu_btn = QToolButton()
         self.effect_menu_btn.setIcon(icon("chevron", self.colors["text"]))
         self.effect_menu_btn.setToolTip("Más transiciones")
         self.effect_menu_btn.setFocusPolicy(Qt.NoFocus)
         self.effect_menu_btn.setFixedWidth(28)
-        self.effect_menu_btn.setStyleSheet("QToolButton { padding: 10px 0; }")
+        self.effect_menu_btn.setStyleSheet("QToolButton { padding: %dpx 0; }" % (5 if small else 10))
         self.effect_menu = QMenu(self)
         self.effect_group = QActionGroup(self)
         self.effect_group.setExclusive(True)
@@ -691,20 +764,20 @@ class MainWindow(QMainWindow):
         row.addWidget(self.effect_menu_btn)
         col.addLayout(row)
 
-        col.addSpacing(10)
+        col.addSpacing(2 if small else 10)
         lab = QLabel("Overlays")
         lab.setObjectName("sub")
         lab.setAlignment(Qt.AlignCenter)
         col.addWidget(lab)
         ogrid = QGridLayout()
-        ogrid.setSpacing(4)
+        ogrid.setSpacing(3 if small else 4)
         self.overlay_btns = []
         for n in range(N_OVERLAYS):
             b = QPushButton(str(n + 1))
             b.setObjectName("live")
             b.setFocusPolicy(Qt.NoFocus)
-            b.setFixedWidth(26)
-            b.setStyleSheet("QPushButton { padding: 6px 0; }")
+            b.setFixedWidth(22 if small else 26)
+            b.setStyleSheet("QPushButton { padding: %dpx 0; }" % (4 if small else 6))
             b.setToolTip(f"Overlay {n + 1}: clic = mostrar/ocultar · clic derecho = elegir fuente y ajustes")
             b.setContextMenuPolicy(Qt.CustomContextMenu)
             b.clicked.connect(lambda _=False, n=n: self.on_overlay(n))
@@ -722,11 +795,12 @@ class MainWindow(QMainWindow):
         self.duration.setSingleStep(100)
         self.duration.setSuffix(" ms")
         self.duration.setValue(int(self.cfg.get("transition_ms", 500)))
-        self.duration.setFixedWidth(112)
+        self.duration.setFixedWidth(96 if small else 112)
         self.duration.setToolTip("Duración de la transición")
-        col.addSpacing(10)
+        col.addSpacing(2 if small else 10)
         col.addWidget(self.duration)
-        col.addStretch(1)
+        if not small:
+            col.addStretch(1)
         return col
 
     # ==================================================================
@@ -788,6 +862,13 @@ class MainWindow(QMainWindow):
         self.info.setText(f"{e.W}×{e.H} · {e.fps} fps")
         self.flash("Listo")
         self.timer.start(100)
+        if bench.enabled(self.cfg):
+            try:
+                self.bench = bench.Bench(self, APP_DIR / "mediciones")
+                self.bench.start()
+            except Exception:
+                log.exception("No se pudo iniciar la medición de rendimiento")
+                self.bench = None
 
     def _fill_effect_menu(self) -> None:
         self.effect_menu.clear()
@@ -1315,6 +1396,14 @@ class MainWindow(QMainWindow):
         self.status.setText(("Error: " if error else "") + text)
 
     def _tick(self) -> None:
+        if self.bench is None:
+            self._tick_body()
+            return
+        t0 = time.perf_counter()
+        self._tick_body()
+        self.bench.note_tick(time.perf_counter() - t0)
+
+    def _tick_body(self) -> None:
         self.engine.poll_levels()
         self.engine.poll_overlays()
         self.engine.poll_subs()
@@ -1366,6 +1455,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.timer.stop()
+        if self.bench is not None:
+            self.bench.stop()
         self.tools.voice.stop()
         for w in (getattr(self, "mv", None), getattr(self, "clean", None)):
             if w is not None:
@@ -1385,10 +1476,11 @@ class MainWindow(QMainWindow):
 
 
 def apply_style(app, cfg: dict):
-    """Pone el estilo de toda la aplicación. Diseño nuevo (Fluent Blue, oscuro) salvo que se pida el clásico con
-    --clasico o desde Herramientas; si Fluent Blue no carga, queda el clásico. Devuelve (colores, hoja de estilo)."""
+    """Pone el estilo de la aplicación. El diseño clásico se usa por defecto; Fluent Blue queda como opción
+    explícita. Devuelve (colores, hoja de estilo)."""
     fluent = bool(cfg.get("fluent_ui", True)) and "--clasico" not in sys.argv and fluent_ui.enable()
-    dark = True if fluent else theme.is_dark(app)
+    pref = cfg.get("theme", "auto")  # lo elige ADV Launcher; el diseño nuevo siempre es oscuro
+    dark = True if fluent else (pref == "dark" or (pref != "light" and theme.is_dark(app)))
     qss = theme.build_qss(dark, fluent)
     if fluent:
         qss += "\n" + fluent_ui.qss(app.styleSheet())  # las reglas de Switch y Sidebar que acaba de poner Fluent Blue

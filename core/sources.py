@@ -44,7 +44,10 @@ class SourcesMixin:
 
         name = (name or "").strip() or self.unique_name(spec["base"])
         self._uid += 1
-        source = Source.create(kind, f"{name} [{self._uid}]", settings or {})
+        settings = dict(settings or {})
+        if type_key == "video":
+            settings.setdefault("clear_on_media_end", False)  # al terminar el video se queda el último cuadro, no negro
+        source = Source.create(kind, f"{name} [{self._uid}]", settings)
         inp = Input(self._uid, type_key, name, source)
         try:
             from pylibobs._ffi import get_lib as _gl
