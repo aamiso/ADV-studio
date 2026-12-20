@@ -129,7 +129,7 @@ QLabel#panelTitle {{ color: {c['sub']}; font-size: 11px; font-weight: 600; paddi
 QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 2px solid {c['border']}; border-radius: 10px; padding: 4px 8px; }}
 
 QFrame#topBar {{ background: {c['panel']}; border: none; border-bottom: 2px solid {c['border']}; }}
-QLabel#brandMark {{ background: {c['accent']}; color: {c['on_accent']}; border-radius: 10px; font-size: 16px; font-weight: 700; }}
+QLabel#brandMark {{ background: transparent; }}
 QLabel#brand {{ font-size: 16px; font-weight: 700; }}
 QLabel#crumb {{ color: {c['sub']}; font-size: 12px; font-weight: 600; background: {c['field']}; border: 2px solid {c['border']};
     border-radius: 10px; padding: 3px 12px; }}

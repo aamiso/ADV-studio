@@ -43,6 +43,8 @@ jobs:
         run: >
           pyinstaller --noconfirm --windowed
           --name ADV-Transmiter-Studio
+          --icon assets/logo.ico
+          --add-data "assets;assets"
           --collect-all pylibobs
           --collect-all vosk
           --collect-all sounddevice
@@ -59,7 +61,7 @@ jobs:
 
       - name: Armar ADV Launcher y juntar todo
         run: |
-          pyinstaller --noconfirm --windowed --name ADV-Launcher launcher.py
+          pyinstaller --noconfirm --windowed --name ADV-Launcher --icon assets/logo.ico --add-data "assets;assets" launcher.py
           New-Item -ItemType Directory -Force dist/ADV-Launcher/apps | Out-Null
           Move-Item dist/ADV-Transmiter-Studio dist/ADV-Launcher/apps/ADV-Transmiter-Studio
           Get-ChildItem dist/ADV-Launcher | Format-Table Name

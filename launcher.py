@@ -86,14 +86,15 @@ def save_choice(key: str, value) -> None:
 
 def run() -> int:
     from PySide6.QtCore import QObject, QSize, Qt, Signal, Slot
-    from PySide6.QtGui import QActionGroup
+    from PySide6.QtGui import QActionGroup, QPixmap
     from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QToolButton,
                                    QVBoxLayout, QWidget)
 
-    from icons import icon
+    from icons import icon, logo_icon, asset
 
     app = QApplication(sys.argv)
     app.setApplicationName("ADV Launcher")
+    app.setWindowIcon(logo_icon())
     app.setStyleSheet("""
         QWidget { background: #0e0e10; color: #ececee; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 14px; }
         QLabel#title { font-size: 26px; font-weight: 700; }
@@ -121,9 +122,17 @@ def run() -> int:
     lay = QVBoxLayout(win)
     lay.setContentsMargins(28, 26, 28, 26)
     lay.setSpacing(10)
+    def logo(height: int) -> QLabel:
+        lb = QLabel()
+        lb.setPixmap(QPixmap(str(asset("logo.png"))).scaledToHeight(height, Qt.SmoothTransformation))
+        return lb
+    head = QHBoxLayout()
+    head.setSpacing(12)
+    head.addWidget(logo(36))
     title = QLabel("ADV Launcher")
     title.setObjectName("title")
-    lay.addWidget(title)
+    head.addWidget(title, 1)
+    lay.addLayout(head)
     lay.addSpacing(14)
     section = QLabel("Apps")
     section.setObjectName("section")
@@ -150,6 +159,7 @@ def run() -> int:
         row.setObjectName("row")
         h = QHBoxLayout(row)
         h.setContentsMargins(16, 12, 12, 12)
+        h.addWidget(logo(26))
         h.addWidget(QLabel(name), 1)
         open_btn = QPushButton("OPEN")
         open_btn.setObjectName("open")

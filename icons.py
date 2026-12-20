@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import math
+import sys
+from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 
 SIZE = 18
+
+
+def asset(name: str) -> Path:
+    """Archivo de la carpeta assets, tanto en el código como dentro del .exe (PyInstaller lo deja en _MEIPASS)."""
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / name
+
+
+def logo_icon() -> QIcon:
+    return QIcon(str(asset("logo_icono.png")))
 
 
 def _gear_path(cx: float, cy: float, r_out: float, r_in: float, teeth: int = 8) -> QPainterPath:

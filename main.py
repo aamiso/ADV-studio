@@ -39,7 +39,7 @@ def _excepthook(exc_type, exc, tb):
 sys.excepthook = _excepthook
 
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut  # noqa: E402
+from PySide6.QtGui import QActionGroup, QKeySequence, QPixmap, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
                                QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
@@ -61,7 +61,7 @@ import shortcuts
 from core import presets
 from shortcuts_dialog import ShortcutsDialog
 from tools_panel import ToolsPanel
-from icons import icon
+from icons import asset, icon, logo_icon
 from widgets import AudioStrip, InputTile, MasterStrip, NativeVideo, PlayerBar  # noqa: E402
 
 
@@ -311,10 +311,11 @@ class MainWindow(QMainWindow):
         h = QHBoxLayout(bar)
         h.setContentsMargins(16, 8, 16, 8)
         h.setSpacing(10)
-        mark = QLabel("A")
+        mark = QLabel()
         mark.setObjectName("brandMark")
         mark.setAlignment(Qt.AlignCenter)
         mark.setFixedSize(32, 32)
+        mark.setPixmap(QPixmap(str(asset("logo.png"))).scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         h.addWidget(mark)
         h.addWidget(self._label("ADV Studio", "brand"))
         self.crumb = self._label("Sin escena", "crumb")
@@ -1506,6 +1507,7 @@ def apply_style(app, cfg: dict):
 def main() -> int:
     log.info("Arrancando. Python %s", sys.version)
     app = QApplication(sys.argv)
+    app.setWindowIcon(logo_icon())
     app.setApplicationName("ADV Transmiter Studio")
     cfg, inputs = config.load()
     colors, qss = apply_style(app, cfg)
