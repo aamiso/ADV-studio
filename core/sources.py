@@ -92,6 +92,11 @@ class SourcesMixin:
                 self.set_preview(inp)
         return inp
 
+    def set_camera_active(self, inp: Input, on: bool) -> None:
+        """Apaga o enciende el dispositivo de una cámara (la clave "active" de dshow_input).
+        Apagar y encender reabre el dispositivo, que es lo que devuelve la señal congelada o negra."""
+        inp.source.update({"active": bool(on)})
+
     # ------------------------------------------------------------------
     # Tamaño y posición, y capas (overlays)
     # ------------------------------------------------------------------

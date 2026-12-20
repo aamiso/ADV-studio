@@ -467,7 +467,7 @@ class MainWindow(QMainWindow):
         trans.setLayout(tl)
         top.addWidget(trans, 0, Qt.AlignVCenter)  # la columna mide lo que su contenido; no se estira con el video
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
-        cl.addLayout(top, 1)
+        cl.addLayout(top, 2)  # video más grande que antes (antes 1 de 4 partes del alto, ahora 2 de 5)
 
         # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
         inputs = glass.GlassFrame()
@@ -1138,6 +1138,19 @@ class MainWindow(QMainWindow):
         self.save()
 
     @safe
+    def restore_camera(self, inp) -> None:
+        """Reabre la cámara: la apaga y la vuelve a encender medio segundo después."""
+        self.engine.set_camera_active(inp, False)
+        QTimer.singleShot(500, lambda: self._camera_on(inp))
+        self.flash(f"Restaurando la señal de «{inp.name}»…")
+
+    @safe
+    def _camera_on(self, inp) -> None:
+        if inp in self.engine.inputs:  # por si la quitaron en esos 500 ms
+            self.engine.set_camera_active(inp, True)
+            self.flash(f"Señal de «{inp.name}» restaurada")
+
+    @safe
     def open_filters(self, inp) -> None:
         FiltersDialog(inp.source, inp.name, self).exec()
         self.save()
@@ -1191,6 +1204,8 @@ class MainWindow(QMainWindow):
             sub = menu.addMenu("Poner en un overlay")
             for n in range(N_OVERLAYS):
                 sub.addAction(f"Overlay {n + 1}", lambda n=n: self.assign_overlay(n, inp))
+        if inp.type_key == "camera":
+            menu.addAction("Restaurar señal de video", lambda: self.restore_camera(inp))
         menu.addAction("Configurar…", lambda: self.configure_input(inp))
         menu.addAction("Filtros y efectos…", lambda: self.open_filters(inp))
         menu.addSeparator()
