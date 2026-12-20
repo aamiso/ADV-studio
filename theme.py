@@ -26,34 +26,12 @@ FLUENT = dict(bg="#0e0e10", panel="#141416", raised="#202024", card="#18181b", b
               meter_bg="#26262b", video="#000000")
 
 
-# Liquid Glass (prueba): superficies translúcidas sobre un fondo degradado. Qt no desenfoca lo que hay detrás,
-# así que el "vidrio" es una aproximación: transparencia, bordes claros y brillo. Se activa con --glass o "liquid_glass".
-GLASS = dict(bg="qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #0d2530, stop:0.55 #17404c, stop:1 #0a1a22)",
-             panel="rgba(255, 255, 255, 0.10)", raised="rgba(255, 255, 255, 0.16)", card="rgba(255, 255, 255, 0.08)",
-             border="#6f8990", text="#f4f8fb", sub="rgba(230, 240, 246, 0.70)",
-             btn="rgba(255, 255, 255, 0.14)", btn_hover="rgba(255, 255, 255, 0.24)",
-             btn_press="rgba(255, 255, 255, 0.07)", accent="#7fd3ff", on_accent="#0b1a22",
-             accent_dim="rgba(127, 211, 255, 0.20)", danger="#ff7a7a", ok="#6ef0a8",
-             field="rgba(0, 0, 0, 0.28)", meter_bg="rgba(255, 255, 255, 0.14)", video="#000000")
-
-
-# Retoques del vidrio: la barra de "Vista previa" translúcida con tinte, y paneles laterales sin línea dura.
-GLASS_EXTRA = """
-QLabel#paneBar[role="preview"] {{ background: rgba(127, 211, 255, 0.55); color: {on_accent}; }}
-QFrame#topBar, QFrame#rail, QFrame#dock {{ background: rgba(255, 255, 255, 0.07); }}
-"""
-
-
-def colors(dark: bool, fluent: bool = False, glass: bool = False) -> dict:
-    if glass:
-        return GLASS
+def colors(dark: bool, fluent: bool = False) -> dict:
     return FLUENT if fluent else (DARK if dark else LIGHT)
 
 
-def build_qss(dark: bool, fluent: bool = False, glass: bool = False) -> str:
-    c = colors(dark, fluent, glass)
-    if glass:
-        return adv_qss(c) + GLASS_EXTRA.format(**c)
+def build_qss(dark: bool, fluent: bool = False) -> str:
+    c = colors(dark, fluent)
     if fluent:
         return adv_qss(c)
     bw = "2px" if fluent else "1px"  # contorno de botones, campos, tarjetas y paneles
