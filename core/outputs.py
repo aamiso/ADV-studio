@@ -9,6 +9,27 @@ import time
 log = logging.getLogger("adv.engine")
 
 
+X264_PRESETS = ("veryfast", "superfast", "ultrafast")  # de menos a más rápido (más rápido = menos CPU y algo menos de calidad)
+
+
+def video_encoder_plan(cfg: dict, available) -> list[tuple[str, dict]]:
+    """Codificadores a intentar, en orden: con "gpu" primero los de la tarjeta gráfica que existan (NVIDIA,
+    Intel, AMD) y siempre x264 al final como respaldo. Los nombres y ajustes de GPU siguen a OBS; no se
+    probaron en una tarjeta real desde aquí."""
+    kbps = int(cfg.get("video_bitrate", 4000))
+    base = {"rate_control": "CBR", "bitrate": kbps, "keyint_sec": 2, "profile": "high"}
+    preset = cfg.get("x264_preset", "veryfast")
+    plan = []
+    if cfg.get("video_encoder", "x264") == "gpu":
+        for enc, extra in (("obs_nvenc_h264_tex", {"preset2": "p5"}),
+                           ("obs_qsv11_v2", {"target_usage": "balanced"}),
+                           ("h264_texture_amf", {"preset": "balanced"})):
+            if enc in available:
+                plan.append((enc, {**base, **extra}))
+    plan.append(("obs_x264", {**base, "preset": preset if preset in X264_PRESETS else "veryfast"}))
+    return plan
+
+
 class OutputsMixin:
     def _ensure_encoders(self) -> None:
         """Un solo encoder compartido por grabación y transmisión (menos CPU)."""
@@ -16,15 +37,17 @@ class OutputsMixin:
 
         if self._venc is not None:
             return
-        if "obs_x264" not in set(enum_encoder_types()):
+        available = set(enum_encoder_types())
+        if "obs_x264" not in available:
             raise RuntimeError("No se encontró el encoder de video (x264) en el motor.")
-        self._venc = VideoEncoder.create("obs_x264", "adv_video", {
-            "rate_control": "CBR",
-            "bitrate": int(self.cfg.get("video_bitrate", 4000)),
-            "keyint_sec": 2,
-            "preset": "veryfast",
-            "profile": "high",
-        })
+        for enc, settings in video_encoder_plan(self.cfg, available):
+            try:
+                self._venc = VideoEncoder.create(enc, "adv_video", settings)
+                log.info("Encoder de video: %s", enc)
+                return
+            except Exception:  # noqa: BLE001  si el de la tarjeta falla, se sigue con x264
+                log.exception("No se pudo crear el encoder %s", enc)
+        raise RuntimeError("No se pudo crear ningún encoder de video. Revisa log.txt.")
 
     def _audio_encoder(self, bus: int):
         """Encoder de audio de una mezcla (0 = Master, 1 = A, 2 = B). Si grabación y transmisión usan la

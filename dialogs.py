@@ -726,6 +726,16 @@ class SettingsDialog(QDialog):
         f1.addRow("Resolución", self.res)
         f1.addRow("Fotogramas", self.fps)
         f1.addRow("Calidad de video", self.vbr)
+        self.venc = QComboBox()
+        self.venc.addItem("Procesador (x264)", "x264")
+        self.venc.addItem("Tarjeta gráfica si hay (usa menos CPU)", "gpu")
+        self.venc.setCurrentIndex(max(self.venc.findData(cfg.get("video_encoder", "x264")), 0))
+        self.x264 = QComboBox()
+        for key, label in (("veryfast", "Normal"), ("superfast", "Rápido (menos CPU)"), ("ultrafast", "Muy rápido (mínimo CPU)")):
+            self.x264.addItem(label, key)
+        self.x264.setCurrentIndex(max(self.x264.findData(cfg.get("x264_preset", "veryfast")), 0))
+        f1.addRow("Codificador de video", self.venc)
+        f1.addRow("Velocidad del procesador", self.x264)
         f1.addRow("Calidad de audio", self.abr)
         self.stream_bus, self.rec_bus = QComboBox(), QComboBox()
         for box, key in ((self.stream_bus, "stream_bus"), (self.rec_bus, "rec_bus")):
@@ -826,6 +836,8 @@ class SettingsDialog(QDialog):
             "resolution": self.res.currentData(),
             "fps": self.fps.currentData(),
             "video_bitrate": self.vbr.value(),
+            "video_encoder": self.venc.currentData(),
+            "x264_preset": self.x264.currentData(),
             "audio_bitrate": self.abr.currentData(),
             "stream_bus": self.stream_bus.currentData(),
             "rec_bus": self.rec_bus.currentData(),

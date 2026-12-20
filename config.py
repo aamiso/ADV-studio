@@ -20,6 +20,8 @@ DEFAULTS = {
     "resolution": "1280x720",
     "fps": 30,
     "video_bitrate": 4000,
+    "video_encoder": "x264",      # "x264" (procesador) o "gpu" (tarjeta gráfica si hay; si no, x264)
+    "x264_preset": "veryfast",
     "audio_bitrate": 160,
     "stream_preset": "YouTube",
     "stream_url": STREAM_PRESETS["YouTube"],
