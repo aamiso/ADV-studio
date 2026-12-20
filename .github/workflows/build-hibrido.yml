@@ -1,0 +1,79 @@
+name: Armar hibrido (Python + Rust)
+
+on:
+  push:
+    branches: [hibrido/adv-studio]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller maturin
+
+      - name: Compilar adv_core (Rust)
+        working-directory: native/adv_core
+        run: maturin build --release --out ../../target/wheels
+
+      - name: Instalar adv_core y comprobar que carga
+        shell: pwsh
+        run: |
+          $wheel = Get-ChildItem "target/wheels/*.whl" | Select-Object -First 1
+          if (-not $wheel) { throw "No se generó el wheel de adv_core." }
+          python -m pip install --force-reinstall $wheel.FullName
+          python -c "import adv_core; assert adv_core.health_check(); assert adv_core.grid_shape(12) == (3, 4); print('adv_core', adv_core.__version__, 'OK')"
+
+      - name: Pruebas (no debe haber pruebas omitidas)
+        shell: pwsh
+        run: |
+          $out = python -m unittest discover -s tests -v 2>&1 | Out-String
+          Write-Output $out
+          if ($LASTEXITCODE -ne 0) { throw "Fallaron pruebas." }
+          if ($out -match "\.\.\. skipped") { throw "Hay pruebas omitidas: revisa que adv_core cargue." }
+
+      - name: Humo de la interfaz con Fluent Blue
+        run: python tests/smoke_fluent.py humo.png
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Armar el programa
+        run: >
+          pyinstaller --noconfirm --windowed
+          --name ADV-Transmiter-Studio
+          --collect-all pylibobs
+          --collect-all vosk
+          --collect-all sounddevice
+          --collect-all _sounddevice_data
+          --collect-all fluent_blue
+          --hidden-import PySide6.QtSvg
+          --hidden-import adv_core
+          main.py
+
+      - name: Comprobar que adv_core va dentro del programa
+        shell: pwsh
+        run: |
+          $mod = Get-ChildItem dist/ADV-Transmiter-Studio -Recurse -Filter "adv_core*" | Select-Object -First 1
+          if (-not $mod) { throw "adv_core no quedó dentro del programa." }
+          $mod.FullName
+
+      - name: Subir el programa para descargarlo
+        uses: actions/upload-artifact@v4
+        with:
+          name: ADV-Transmiter-Studio-hibrido-windows
+          path: dist/ADV-Transmiter-Studio
+          if-no-files-found: error

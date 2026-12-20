@@ -1,0 +1,31 @@
+name: Prueba del sistema de medicion
+
+on:
+  push:
+    branches: [hibrido/adv-studio]
+    paths: ['tools/medicion/**', '.github/workflows/prueba-medicion.yml']
+  workflow_dispatch:
+
+jobs:
+  prueba:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Revisar sintaxis de los scripts
+        shell: pwsh
+        run: |
+          foreach ($f in 'tools/medicion/medir_adv.ps1', 'tools/medicion/prueba_medidor.ps1') {
+            $tokens = $null; $errores = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$tokens, [ref]$errores) | Out-Null
+            if ($errores) { $errores | ForEach-Object { Write-Host $_ }; throw "Error de sintaxis en $f" }
+          }
+
+      - name: Prueba con carga sintetica (PowerShell 7)
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/medicion/prueba_medidor.ps1
+
+      - name: Prueba con carga sintetica (Windows PowerShell 5.1, como en tu PC)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/medicion/prueba_medidor.ps1
