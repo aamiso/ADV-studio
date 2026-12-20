@@ -67,6 +67,13 @@ jobs:
           Get-ChildItem dist/ADV-Launcher | Format-Table Name
           Get-ChildItem dist/ADV-Launcher/apps/ADV-Transmiter-Studio | Select-Object -First 15 | Format-Table Name
 
+      - name: Comprobar que los dos .exe llevan el icono y el logo
+        run: |
+          python -c "import pefile,sys; bad=[p for p in ('dist/ADV-Launcher/ADV-Launcher.exe','dist/ADV-Launcher/apps/ADV-Transmiter-Studio/ADV-Transmiter-Studio.exe') if 14 not in [e.id for e in pefile.PE(p).DIRECTORY_ENTRY_RESOURCE.entries]]; print('sin icono:', bad); sys.exit(1 if bad else 0)"
+          foreach ($d in 'dist/ADV-Launcher', 'dist/ADV-Launcher/apps/ADV-Transmiter-Studio') {
+            if (-not (Test-Path "$d/_internal/assets/logo.png")) { throw "Falta assets/logo.png en $d" }
+          }
+
       - name: Subir el programa para descargarlo
         uses: actions/upload-artifact@v4
         with:
