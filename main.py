@@ -1427,14 +1427,15 @@ class MainWindow(QMainWindow):
         if self._diag_t % 50 == 1:  # cada 5 s al log, para encontrar fallas de audio
             for line in self.engine.audio_report():
                 log.info(line)
-        for tile in self.tiles.values():
-            tile.update_level()
-        for strip in self.strips.values():
-            strip.update_level()
-        if self.master is not None:
-            self.master.update_level()
-        self.preview_player.refresh()
-        self.program_player.refresh()
+        if self.isVisible() and not self.isMinimized():  # con la ventana minimizada nadie ve las barras: se ahorra el dibujo
+            for tile in self.tiles.values():
+                tile.update_level()
+            for strip in self.strips.values():
+                strip.update_level()
+            if self.master is not None:
+                self.master.update_level()
+            self.preview_player.refresh()
+            self.program_player.refresh()
         if self._diag_t % 10 == 0:  # una vez por segundo
             self.engine.poll_playlist()
             self.tools.tick()

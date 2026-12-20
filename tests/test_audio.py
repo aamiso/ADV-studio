@@ -11,6 +11,9 @@ class AudioMath(unittest.TestCase):
     def test_peak_and_db(self):
         self.assertEqual(peak_of(array("f", [0.1, -0.5, 0.25])), 0.5)
         self.assertEqual(peak_of(array("f")), 0.0)
+        self.assertEqual(peak_of(memoryview(array("f", [0.25, -0.75, 0.5]).tobytes()).cast("f")), 0.75)  # como lo entrega libobs
+        self.assertEqual(peak_of([0.1, -0.2]), 0.2)  # una lista sigue funcionando
+        self.assertEqual(peak_of(array("d", [0.5, -0.25])), 0.5)  # otro ancho de dato: sin numpy
         self.assertAlmostEqual(db_of(1.0), 0.0)
         self.assertAlmostEqual(db_of(0.5), -6.0206, places=3)
         self.assertEqual(db_of(0.0), FLOOR_DB)

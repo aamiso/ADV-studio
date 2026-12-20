@@ -10,6 +10,8 @@ from __future__ import annotations
 import logging
 import math
 
+import numpy as np
+
 log = logging.getLogger("adv.audio")
 
 FLOOR_DB = -100.0
@@ -30,7 +32,12 @@ def monitor_wants(any_solo: bool, solo: bool, listen: bool, goes_out: bool, mute
 
 def peak_of(samples) -> float:
     """Pico absoluto de una secuencia de floats (memoryview, array o lista)."""
-    return max(abs(max(samples)), abs(min(samples))) if len(samples) else 0.0
+    if not len(samples):
+        return 0.0
+    if getattr(samples, "itemsize", 0) == 4:  # float32 en memoria (lo que entrega libobs): numpy no copia ni recorre en Python
+        a = np.frombuffer(samples, dtype=np.float32)
+        return float(max(a.max(), -a.min()))
+    return max(abs(max(samples)), abs(min(samples)))  # lista u otro tipo
 
 
 def db_of(peak: float) -> float:
