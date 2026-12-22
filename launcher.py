@@ -92,6 +92,9 @@ def run() -> int:
 
     from icons import icon, logo_icon, asset
 
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ADV.Launcher")
     app = QApplication(sys.argv)
     app.setApplicationName("ADV Launcher")
     app.setWindowIcon(logo_icon())

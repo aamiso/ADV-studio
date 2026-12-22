@@ -468,7 +468,7 @@ class MainWindow(QMainWindow):
         trans.setLayout(tl)
         top.addWidget(trans, 0, Qt.AlignVCenter)  # la columna mide lo que su contenido; no se estira con el video
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
-        cl.addLayout(top, 2)  # video más grande que antes (antes 1 de 4 partes del alto, ahora 2 de 5)
+        cl.addLayout(top, 1)  # mitad del alto para el video (antes 1 de 4 partes, luego 2 de 5)
 
         # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
         inputs = glass.GlassFrame()
@@ -515,7 +515,7 @@ class MainWindow(QMainWindow):
         acts.addStretch(1)
         acts.addWidget(self._nav("Configuración", self.on_settings, "settings"))
         il.addLayout(acts)
-        cl.addWidget(inputs, 3)  # el espacio que sobra es para escenas e inputs
+        cl.addWidget(inputs, 1)  # el espacio que sobra es para escenas e inputs
 
         bl.addWidget(self._mixer_panel())
         self._shortcuts_setup()
@@ -720,7 +720,7 @@ class MainWindow(QMainWindow):
         fl.addWidget(video, 1)
         box = AspectBox(frame, player)
         if fluent_ui.on():
-            box.setMinimumSize(280, 180)
+            box.setMinimumSize(320, 204)
         self.aspect_boxes.append(box)
         col = QVBoxLayout()
         col.addWidget(box, 1)
@@ -1434,8 +1434,9 @@ class MainWindow(QMainWindow):
                 strip.update_level()
             if self.master is not None:
                 self.master.update_level()
-            self.preview_player.refresh()
-            self.program_player.refresh()
+            if self._diag_t % 2 == 0:  # los reproductores se mueven despacio: 5 veces por segundo bastan
+                self.preview_player.refresh()
+                self.program_player.refresh()
         if self._diag_t % 10 == 0:  # una vez por segundo
             self.engine.poll_playlist()
             self.tools.tick()
@@ -1507,6 +1508,9 @@ def apply_style(app, cfg: dict):
 
 def main() -> int:
     log.info("Arrancando. Python %s", sys.version)
+    if sys.platform == "win32":  # identidad propia en la barra de tareas: sin esto Windows puede agrupar la app como "Python" y perder el icono
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ADV.TransmiterStudio")
     app = QApplication(sys.argv)
     app.setWindowIcon(logo_icon())
     app.setApplicationName("ADV Transmiter Studio")
@@ -1514,6 +1518,7 @@ def main() -> int:
     colors, qss = apply_style(app, cfg)
     fluent = fluent_ui.on()
     win = MainWindow(cfg, inputs, colors)
+    win.setWindowIcon(logo_icon())  # el icono de la barra de tareas sale de la ventana, no solo de la aplicación
     win.show()
     app.processEvents()
     if app.styleSheet() != qss:  # Fluent Blue puede volver a poner el suyo al crear sus widgets
