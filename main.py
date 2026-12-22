@@ -500,7 +500,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setMinimumHeight(130)
+        scroll.setMinimumHeight(330)  # alto de dos filas de inputs: se ven sin bajar
         right.addWidget(scroll, 1)
         mid.addLayout(right, 1)
         il.addLayout(mid, 1)
