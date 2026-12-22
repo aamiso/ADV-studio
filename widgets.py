@@ -107,7 +107,10 @@ class LevelBar(QWidget):
 
     def set_db(self, db: float) -> None:
         # baja despacio para que se lea bien
-        self.db = max(db, self.db - 3.0) if db < self.db else db
+        new = max(db, self.db - 3.0) if db < self.db else db
+        if abs(new - self.db) < 0.3:  # el ojo no ve menos de 0,3 dB: no se redibuja (las barras en silencio no cuestan nada)
+            return
+        self.db = new
         self.update()
 
     def paintEvent(self, _event) -> None:
@@ -297,7 +300,10 @@ class PlayerBar(QWidget):
             return
         src = self.inp.source
         dur, cur = src.media_duration, src.media_time
-        self.play_btn.setIcon(self._ic["pause" if src.media_state == 1 else "play"])
+        state = src.media_state
+        if state != getattr(self, "_icon_state", None):  # el icono solo cambia al pasar de reproducir a pausa
+            self._icon_state = state
+            self.play_btn.setIcon(self._ic["pause" if state == 1 else "play"])
         if dur > 0:
             if not self._drag:
                 self.slider.setValue(int(1000 * min(cur, dur) / dur))
