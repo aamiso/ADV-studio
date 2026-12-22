@@ -707,7 +707,7 @@ class SettingsDialog(QDialog):
         t1 = QWidget()
         f1 = QFormLayout(t1)
         self.res = QComboBox()
-        for r in ("1280x720", "1920x1080"):
+        for r in ("1280x720", "1920x1080", "3840x2160"):
             self.res.addItem(r.replace("x", " × "), r)
         self.res.setCurrentIndex(max(self.res.findData(cfg["resolution"]), 0))
         self.fps = QComboBox()

@@ -38,7 +38,7 @@ def _excepthook(exc_type, exc, tb):
 
 sys.excepthook = _excepthook
 
-from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QActionGroup, QKeySequence, QPixmap, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
                                QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
@@ -114,6 +114,18 @@ class AspectBox(QWidget):
         self.player.setGeometry(x, y + fh, fw, ph)
 
 
+class TitleBar(QWidget):
+    """Barra superior que también mueve la ventana (la ventana no tiene barra de Windows)."""
+
+    def mousePressEvent(self, ev) -> None:
+        if ev.button() == Qt.LeftButton and self.window().windowHandle():
+            self.window().windowHandle().startSystemMove()  # Windows también ajusta a los bordes (snap)
+
+    def mouseDoubleClickEvent(self, ev) -> None:
+        if ev.button() == Qt.LeftButton:
+            self.window().toggle_max()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, cfg: dict, saved_inputs: list[dict], colors: dict) -> None:
         super().__init__()
@@ -185,6 +197,33 @@ class MainWindow(QMainWindow):
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
         return bar
+
+    def toggle_max(self) -> None:
+        self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def _edges(self, pos) -> Qt.Edges:
+        w, h, m = self.centralWidget().width(), self.centralWidget().height(), 5
+        e = Qt.Edges()
+        if pos.x() < m: e |= Qt.LeftEdge
+        if pos.x() >= w - m: e |= Qt.RightEdge
+        if pos.y() < m: e |= Qt.TopEdge
+        if pos.y() >= h - m: e |= Qt.BottomEdge
+        return e
+
+    def eventFilter(self, obj, ev) -> bool:
+        if obj is self.centralWidget() and not self.isMaximized() and ev.type() in (QEvent.MouseMove, QEvent.MouseButtonPress):
+            ed = self._edges(ev.position().toPoint())
+            if ev.type() == QEvent.MouseMove:
+                diag = ed in (Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge | Qt.BottomEdge)
+                anti = ed in (Qt.RightEdge | Qt.TopEdge, Qt.LeftEdge | Qt.BottomEdge)
+                horiz, vert = bool(ed & (Qt.LeftEdge | Qt.RightEdge)), bool(ed & (Qt.TopEdge | Qt.BottomEdge))
+                shape = (Qt.SizeFDiagCursor if diag else Qt.SizeBDiagCursor if anti else
+                         Qt.SizeHorCursor if horiz and not vert else Qt.SizeVerCursor if vert and not horiz else None)
+                obj.setCursor(shape) if shape is not None else obj.unsetCursor()
+            elif ed and ev.button() == Qt.LeftButton and self.windowHandle():
+                self.windowHandle().startSystemResize(ed)
+                return True
+        return super().eventFilter(obj, ev)
 
     def _build_ui(self) -> None:
         if fluent_ui.on():
@@ -306,7 +345,7 @@ class MainWindow(QMainWindow):
         return b
 
     def _top_bar(self) -> QWidget:
-        bar = QWidget()  # sin fondo ni línea: se ve el fondo común
+        bar = TitleBar()  # sin fondo ni línea: se ve el fondo común
         bar.setFixedHeight(56)
         h = QHBoxLayout(bar)
         h.setContentsMargins(16, 8, 16, 8)
@@ -334,6 +373,20 @@ class MainWindow(QMainWindow):
         self.stream_btn = self._button("Transmitir", self.on_toggle_stream, object_name="stream")
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
+        h.addSpacing(8)
+        for txt, tip, slot, name in (("\u2212", "Minimizar", self.showMinimized, "winbtn"),
+                                     ("\u25a1", "Maximizar o restaurar", self.toggle_max, "winbtn"),
+                                     ("\u00d7", "Cerrar", self.close, "winclose")):
+            b = QPushButton(txt)
+            b.setObjectName(name)
+            b.setToolTip(tip)
+            b.setFixedSize(38, 30)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setStyleSheet("QPushButton{background:transparent;border:none;border-radius:8px;font-size:16px;}"
+                            "QPushButton:hover{background:rgba(255,255,255,40);}"
+                            "QPushButton#winclose:hover{background:#c42b1c;color:#ffffff;}")
+            b.clicked.connect(slot)
+            h.addWidget(b)
         return bar
 
     def _rail(self) -> QWidget:
@@ -429,10 +482,13 @@ class MainWindow(QMainWindow):
 
     def _build_ui_new(self) -> None:
         self.setMinimumSize(1100, 600)  # el diseño se adapta a ventanas bajas: el mínimo real lo marca el contenido
+        self.setWindowFlag(Qt.FramelessWindowHint, True)  # sin barra de Windows: los botones están en la barra superior
         central = glass.Backdrop()
+        central.setMouseTracking(True)
+        central.installEventFilter(self)  # el borde de 5 px de la ventana sirve para cambiar su tamaño
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(0, 0, 0, 0)
+        root.setContentsMargins(5, 5, 5, 5)
         root.setSpacing(0)
         root.addWidget(self._top_bar())
         line = QFrame()  # única línea larga: separa la barra superior del resto
