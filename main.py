@@ -99,7 +99,15 @@ class AspectBox(QWidget):
 
     def set_ratio(self, ratio: float) -> None:
         self.ratio = ratio
+        self.updateGeometry()
         self._layout()
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, w: int) -> int:
+        # alto exacto para ese ancho: el layout no deja franjas vacías arriba ni abajo del video
+        return int((w - self.BORDER) / self.ratio) + self.BORDER + self.BAR + self.player.height()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -529,8 +537,8 @@ class MainWindow(QMainWindow):
 
         center = QWidget()
         cl = QVBoxLayout(center)
-        cl.setContentsMargins(18, 16, 18, 16)
-        cl.setSpacing(14)
+        cl.setContentsMargins(18, 8, 18, 14)
+        cl.setSpacing(10)
         bl.addWidget(center, 1)
 
         # Vista previa | transición y overlays | En vivo, como en la distribución anterior
@@ -550,7 +558,7 @@ class MainWindow(QMainWindow):
         trans.setLayout(tl)
         top.addWidget(trans, 0, Qt.AlignVCenter)  # la columna mide lo que su contenido; no se estira con el video
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
-        cl.addLayout(top, 3)  # mitad del alto para el video (antes 1 de 4 partes, luego 2 de 5)
+        cl.addLayout(top, 0)  # mitad del alto para el video (antes 1 de 4 partes, luego 2 de 5)
 
         # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
         inputs = glass.GlassFrame()
@@ -585,7 +593,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setMinimumHeight(150)  # una fila de inputs visible; el resto se desplaza, y el video recibe el alto
+        scroll.setMinimumHeight(330)  # alto de dos filas de inputs: se ven sin bajar
         right.addWidget(scroll, 1)
         mid.addLayout(right, 1)
         il.addLayout(mid, 1)
