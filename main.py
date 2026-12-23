@@ -465,6 +465,7 @@ class MainWindow(QMainWindow):
             b = QPushButton(str(n + 1))
             b.setObjectName("live")
             b.setFocusPolicy(Qt.NoFocus)
+            b.setStyleSheet("QPushButton#nav { padding: 8px 6px; }")  # el padding del tema descentra el icono
             b.setFixedWidth(30)
             b.setToolTip(f"Overlay {n + 1}: clic = mostrar/ocultar · clic derecho = elegir fuente y ajustes")
             b.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -524,7 +525,7 @@ class MainWindow(QMainWindow):
         trans.setLayout(tl)
         top.addWidget(trans, 0, Qt.AlignVCenter)  # la columna mide lo que su contenido; no se estira con el video
         top.addLayout(self._panel(self.program_title, self.program_video, "program", self.program_player), 1)
-        cl.addLayout(top, 1)  # mitad del alto para el video (antes 1 de 4 partes, luego 2 de 5)
+        cl.addLayout(top, 3)  # mitad del alto para el video (antes 1 de 4 partes, luego 2 de 5)
 
         # Escenas e inputs en una sola sección, más alta; abajo, las acciones de siempre
         inputs = glass.GlassFrame()
@@ -533,8 +534,8 @@ class MainWindow(QMainWindow):
         il.setSpacing(8)
         mid = QHBoxLayout()
         mid.setSpacing(14)
-        scenes = self._scene_panel()
-        scenes.setFixedWidth(190)
+        scenes = self._scene_panel(add_input=True)
+        scenes.setFixedWidth(240)  # caben Agregar input y Multiview en una fila
         mid.addWidget(scenes)
         mid.addWidget(self._divider_v())
         right = QVBoxLayout()
@@ -543,7 +544,10 @@ class MainWindow(QMainWindow):
         self.inputs_title = self._label("Inputs", "panelTitle")
         head.addWidget(self.inputs_title)
         head.addStretch(1)
-        head.addWidget(self._label("Clic: vista previa · Espacio: transición · Enter: corte · 1 a 9: elegir", "sub"))
+        tools_btn = self._nav("Herramientas", lambda *_: None, "wand")
+        tools_btn.setMenu(self._tools_menu())
+        for b in (tools_btn, self._nav("Configuración", self.on_settings, "settings")):
+            head.addWidget(b)
         right.addLayout(head)
         self.tiles_row = QGridLayout()
         self.tiles_row.setContentsMargins(2, 2, 2, 2)
@@ -556,21 +560,10 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(holder)
-        scroll.setMinimumHeight(330)  # alto de dos filas de inputs: se ven sin bajar
+        scroll.setMinimumHeight(150)  # una fila de inputs visible; el resto se desplaza, y el video recibe el alto
         right.addWidget(scroll, 1)
         mid.addLayout(right, 1)
         il.addLayout(mid, 1)
-        acts = QHBoxLayout()
-        acts.setSpacing(4)
-        self.add_btn = self._nav("Agregar input", self.on_add_input, "plus")
-        acts.addWidget(self.add_btn)
-        acts.addWidget(self._nav("Multiview", self.open_multiview, "layout"))
-        tools_btn = self._nav("Herramientas", lambda *_: None, "wand")
-        tools_btn.setMenu(self._tools_menu())
-        acts.addWidget(tools_btn)
-        acts.addStretch(1)
-        acts.addWidget(self._nav("Configuración", self.on_settings, "settings"))
-        il.addLayout(acts)
         cl.addWidget(inputs, 1)  # el espacio que sobra es para escenas e inputs
 
         bl.addWidget(self._mixer_panel())
@@ -1039,7 +1032,7 @@ class MainWindow(QMainWindow):
         p = self.engine.preview
         return p if isinstance(p, Composition) else None
 
-    def _scene_panel(self) -> QWidget:
+    def _scene_panel(self, add_input: bool = False) -> QWidget:
         panel = QFrame()
         new = fluent_ui.on()
         panel.setObjectName("railPanel" if new else "tile")
@@ -1051,14 +1044,26 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._label("Escenas", "panelTitle"))
         self.scene_list = QListWidget()
         self.scene_list.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.scene_list.itemClicked.connect(lambda it: self.on_select_input(self.engine.scenes[self.scene_list.row(it)]))
+        self.scene_list.itemClicked.connect(self._scene_clicked)
         self.scene_list.customContextMenuRequested.connect(self._scene_menu_at)
         lay.addWidget(self.scene_list, 1)
-        row = QHBoxLayout()
-        row.addWidget(self._button("Nueva", self.on_new_scene))
-        row.addWidget(self._button("Capas", lambda *_: self.open_scenes(self.current_scene())))
-        lay.addLayout(row)
+        if add_input:  # diseño nuevo: la escena se agrega desde la lista; abajo, Agregar input
+            self.add_btn = self._button("Agregar input", self.on_add_input)
+            acts = QHBoxLayout()
+            acts.setSpacing(6)
+            acts.addWidget(self.add_btn)
+            acts.addWidget(self._button("Multiview", self.open_multiview))
+            lay.addLayout(acts)
+        else:
+            lay.addWidget(self._button("Capas", lambda *_: self.open_scenes(self.current_scene())))
         return panel
+
+    def _scene_clicked(self, it) -> None:
+        r = self.scene_list.row(it)
+        if r >= len(self.engine.scenes):  # el último elemento es «Agregar escena», como la pestaña + de un navegador
+            self.on_new_scene()
+        else:
+            self.on_select_input(self.engine.scenes[r])
 
     def _fill_scene_list(self) -> None:
         e = self.engine
@@ -1066,13 +1071,14 @@ class MainWindow(QMainWindow):
         self.scene_list.clear()
         for sc in e.scenes:
             self.scene_list.addItem(sc.name + ("   (en vivo)" if sc is e.program else ""))
+        self.scene_list.addItem("+  Agregar escena")
         if self.current_scene() in e.scenes:
             self.scene_list.setCurrentRow(e.scenes.index(self.current_scene()))
         self.scene_list.blockSignals(False)
 
     def _scene_menu_at(self, pos) -> None:
         it = self.scene_list.itemAt(pos)
-        if it is not None:
+        if it is not None and self.scene_list.row(it) < len(self.engine.scenes):
             self.on_scene_menu(self.engine.scenes[self.scene_list.row(it)], self.scene_list.mapToGlobal(pos))
 
     @safe

@@ -65,6 +65,20 @@ def button(text: str = "", variant: str = "secondary", size: str = "medium", ico
         return QPushButton(text)
 
 
+def icon_button(icon: str, tooltip: str):
+    """Botón cuadrado solo con icono (Fluent Blue) o QPushButton con texto corto si no está activo."""
+    from PySide6.QtWidgets import QPushButton
+
+    if _fb:
+        try:
+            return _fb.IconButton(icon, tooltip=tooltip)
+        except Exception:  # noqa: BLE001
+            log.warning("IconButton de Fluent Blue no creado (icon=%s)", icon)
+    b = QPushButton(tooltip)
+    b.setToolTip(tooltip)
+    return b
+
+
 def switch(text: str = "", checked: bool = False):
     """Interruptor de Fluent Blue; sin él, la casilla normal. Misma API: isChecked, setChecked, toggled."""
     if not _fb:
