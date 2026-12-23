@@ -39,7 +39,8 @@ def _excepthook(exc_type, exc, tb):
 sys.excepthook = _excepthook
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QActionGroup, QKeySequence, QPixmap, QShortcut  # noqa: E402
+from PySide6.QtCore import QRectF  # noqa: E402
+from PySide6.QtGui import QActionGroup, QColor, QKeySequence, QPainter, QPen, QPixmap, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
                                QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
@@ -112,6 +113,37 @@ class AspectBox(QWidget):
         x, y = (self.width() - fw) // 2, max((self.height() - fh - ph) // 2, 0)
         self.frame.setGeometry(x, y, fw, fh)
         self.player.setGeometry(x, y + fh, fw, ph)
+
+
+class WinButton(QPushButton):
+    """Botón de ventana dibujado con líneas: el símbolo queda siempre en el centro exacto, sin depender de la fuente."""
+
+    def __init__(self, kind: str, tip: str) -> None:
+        super().__init__()
+        self.kind = kind
+        self.setToolTip(tip)
+        self.setFixedSize(40, 32)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(Qt.ArrowCursor)
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        hover = self.underMouse()
+        if hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#c42b1c") if self.kind == "close" else QColor(255, 255, 255, 40))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 8, 8)
+        p.setPen(QPen(QColor("#ffffff") if hover and self.kind == "close" else QColor(230, 232, 238), 1.4))
+        cx, cy, r = self.width() / 2, self.height() / 2, 5.0
+        if self.kind == "min":
+            p.drawLine(QRectF(cx - r, cy, 2 * r, 0).topLeft(), QRectF(cx - r, cy, 2 * r, 0).topRight())
+        elif self.kind == "max":
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(cx - r, cy - r, 2 * r, 2 * r), 1.5, 1.5)
+        else:
+            p.drawLine(QRectF(cx - r, cy - r, 0, 0).topLeft(), QRectF(cx + r, cy + r, 0, 0).topLeft())
+            p.drawLine(QRectF(cx + r, cy - r, 0, 0).topLeft(), QRectF(cx - r, cy + r, 0, 0).topLeft())
 
 
 class TitleBar(QWidget):
@@ -374,19 +406,12 @@ class MainWindow(QMainWindow):
         h.addWidget(self.rec_btn)
         h.addWidget(self.stream_btn)
         h.addSpacing(8)
-        for txt, tip, slot, name in (("\u2212", "Minimizar", self.showMinimized, "winbtn"),
-                                     ("\u25a1", "Maximizar o restaurar", self.toggle_max, "winbtn"),
-                                     ("\u00d7", "Cerrar", self.close, "winclose")):
-            b = QPushButton(txt)
-            b.setObjectName(name)
-            b.setToolTip(tip)
-            b.setFixedSize(38, 30)
-            b.setFocusPolicy(Qt.NoFocus)
-            b.setStyleSheet("QPushButton{background:transparent;border:none;border-radius:8px;font-size:16px;}"
-                            "QPushButton:hover{background:rgba(255,255,255,40);}"
-                            "QPushButton#winclose:hover{background:#c42b1c;color:#ffffff;}")
+        for kind, tip, slot in (("min", "Minimizar", self.showMinimized),
+                                ("max", "Maximizar o restaurar", self.toggle_max),
+                                ("close", "Cerrar", self.close)):
+            b = WinButton(kind, tip)
             b.clicked.connect(slot)
-            h.addWidget(b)
+            h.addWidget(b, 0, Qt.AlignVCenter)
         return bar
 
     def _rail(self) -> QWidget:
