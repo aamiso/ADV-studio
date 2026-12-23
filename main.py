@@ -40,7 +40,7 @@ sys.excepthook = _excepthook
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtCore import QRectF  # noqa: E402
-from PySide6.QtGui import QActionGroup, QColor, QKeySequence, QPainter, QPen, QPixmap, QShortcut  # noqa: E402
+from PySide6.QtGui import QActionGroup, QGuiApplication, QColor, QKeySequence, QPainter, QPen, QPixmap, QShortcut  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,  # noqa: E402
                                QInputDialog, QLineEdit, QListWidget, QPlainTextEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
@@ -159,6 +159,8 @@ class TitleBar(QWidget):
 
     def mousePressEvent(self, ev) -> None:
         if ev.button() == Qt.LeftButton and self.window().windowHandle():
+            if self.window()._max:
+                self.window().toggle_max()  # arrastrar una ventana maximizada la devuelve a su tamaño normal
             self.window().windowHandle().startSystemMove()  # Windows también ajusta a los bordes (snap)
 
     def mouseDoubleClickEvent(self, ev) -> None:
@@ -181,6 +183,7 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("ADV Transmiter Studio")
         self.resize(1180, 760)
+        self._max, self._normal_geo = False, None
         self.setMinimumSize(860, 600)
         self._build_ui()
 
@@ -239,7 +242,16 @@ class MainWindow(QMainWindow):
         return bar
 
     def toggle_max(self) -> None:
-        self.showNormal() if self.isMaximized() else self.showMaximized()
+        # Maximizar a mano (el estado nativo de una ventana sin marco falla en Windows): se guarda el tamaño y se restaura igual.
+        if self._max or self.isMaximized():
+            self._max = False
+            self.showNormal()
+            if self._normal_geo is not None:
+                self.setGeometry(self._normal_geo)
+            return
+        self._normal_geo = self.geometry()
+        self._max = True
+        self.setGeometry((self.screen() or QGuiApplication.primaryScreen()).availableGeometry())
 
     def _edges(self, pos) -> Qt.Edges:
         w, h, m = self.centralWidget().width(), self.centralWidget().height(), 5
@@ -251,7 +263,7 @@ class MainWindow(QMainWindow):
         return e
 
     def eventFilter(self, obj, ev) -> bool:
-        if obj is self.centralWidget() and not self.isMaximized() and ev.type() in (QEvent.MouseMove, QEvent.MouseButtonPress):
+        if obj is self.centralWidget() and not (self._max or self.isMaximized()) and ev.type() in (QEvent.MouseMove, QEvent.MouseButtonPress):
             ed = self._edges(ev.position().toPoint())
             if ev.type() == QEvent.MouseMove:
                 diag = ed in (Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge | Qt.BottomEdge)
@@ -1567,6 +1579,8 @@ class MainWindow(QMainWindow):
             if ask != QMessageBox.Yes:
                 event.ignore()
                 return
+        self.hide()  # la ventana desaparece al instante; apagar el motor puede tardar y no debe verse como un bloqueo
+        t0 = time.monotonic()
         self.timer.stop()
         if self.bench is not None:
             self.bench.stop()
@@ -1580,11 +1594,12 @@ class MainWindow(QMainWindow):
                 tile.shutdown()
             self.preview_video.release_display()
             self.program_video.release_display()
+            log.info("Cierre: pantallas sueltas a los %.1f s", time.monotonic() - t0)
             if self._engine_ok:
                 self.engine.shutdown()
         except Exception:  # noqa: BLE001
             log.exception("Error al cerrar")
-        log.info("Programa cerrado")
+        log.info("Programa cerrado (motor apagado en %.1f s)", time.monotonic() - t0)
         event.accept()
 
 
@@ -1613,7 +1628,8 @@ def main() -> int:
     colors, qss = apply_style(app, cfg)
     fluent = fluent_ui.on()
     win = MainWindow(cfg, inputs, colors)
-    win.setWindowIcon(logo_icon())  # el icono de la barra de tareas sale de la ventana, no solo de la aplicación
+    win.setWindowIcon(logo_icon())
+    log.info("Icono de ventana: %s", "VACIO" if logo_icon().isNull() else "cargado")  # el icono de la barra de tareas sale de la ventana, no solo de la aplicación
     win.show()
     app.processEvents()
     if app.styleSheet() != qss:  # Fluent Blue puede volver a poner el suyo al crear sus widgets
