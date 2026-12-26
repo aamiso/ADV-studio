@@ -50,6 +50,7 @@ import config  # noqa: E402
 import fluent_ui  # noqa: E402
 import glass  # noqa: E402
 import sysmon  # noqa: E402
+import remote  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
@@ -184,6 +185,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("ADV Transmiter Studio")
         self.resize(1180, 760)
         self._max, self._normal_geo = False, None
+        self.remote = remote.RemoteControl(self)
         self.setMinimumSize(860, 600)
         self._build_ui()
 
@@ -668,6 +670,7 @@ class MainWindow(QMainWindow):
     def _tools_menu(self) -> QMenu:
         m = QMenu(self)
         m.addAction("Atajos de teclado…", self.edit_shortcuts)
+        m.addAction("Control remoto desde el celular…", lambda *_: remote.open_dialog(self))
         m.addSeparator()
         fl = m.addAction("Diseño Fluent Blue (reiniciar para aplicar)")
         fl.setCheckable(True)
@@ -912,6 +915,11 @@ class MainWindow(QMainWindow):
             QApplication.quit()
             return
         self._engine_ok = True
+        if self.cfg.get("remote_enabled") and self.cfg.get("remote_pin"):
+            try:
+                self.remote.start(int(self.cfg.get("remote_port", remote.DEFAULT_PORT)), self.cfg["remote_pin"])
+            except (OSError, ValueError) as exc:
+                log.warning("Control remoto no iniciado: %s", exc)
 
         from pylibobs import render_main_texture_letterboxed
         from pylibobs.display import render_source_letterboxed
@@ -1579,6 +1587,7 @@ class MainWindow(QMainWindow):
             if ask != QMessageBox.Yes:
                 event.ignore()
                 return
+        self.remote.stop()
         self.hide()  # la ventana desaparece al instante; apagar el motor puede tardar y no debe verse como un bloqueo
         t0 = time.monotonic()
         self.timer.stop()

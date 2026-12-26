@@ -4,3 +4,4 @@ vosk==0.3.45
 numpy>=1.26
 sounddevice>=0.4.6
 fluent-blue==0.2.0
+segno>=1.6,<2
