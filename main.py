@@ -51,6 +51,7 @@ import fluent_ui  # noqa: E402
 import glass  # noqa: E402
 import sysmon  # noqa: E402
 import remote  # noqa: E402
+import screens  # noqa: E402
 import theme  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
@@ -547,7 +548,12 @@ class MainWindow(QMainWindow):
         bl = QHBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(0)
-        root.addWidget(body, 1)
+        self.screens = screens.SlideStack()  # la principal y, a los lados, las demás pantallas
+        self.screens.add_page("Principal", body)
+        self.audio_screen = screens.AudioScreen(self)
+        self.screens.add_page("Audio", self.audio_screen)
+        self.screens.changed.connect(lambda i: self.audio_screen.rebuild() if i == 1 else None)
+        root.addWidget(self.screens, 1)
 
         center = QWidget()
         cl = QVBoxLayout(center)
@@ -1542,7 +1548,11 @@ class MainWindow(QMainWindow):
         if self._diag_t % 50 == 1:  # cada 5 s al log, para encontrar fallas de audio
             for line in self.engine.audio_report():
                 log.info(line)
-        if self.isVisible() and not self.isMinimized():  # con la ventana minimizada nadie ve las barras: se ahorra el dibujo
+        scr = getattr(self, "screens", None)
+        if scr is not None and (scr.cur == 1 or scr.sliding) and self.isVisible() and not self.isMinimized():
+            self.audio_screen.update_levels()
+        main_seen = scr is None or scr.cur == 0 or scr.sliding  # la principal solo se dibuja si se ve
+        if self.isVisible() and not self.isMinimized() and main_seen:  # con la ventana minimizada nadie ve las barras: se ahorra el dibujo
             for tile in self.tiles.values():
                 tile.update_level()
             for strip in self.strips.values():
@@ -1588,6 +1598,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.remote.stop()
+        getattr(getattr(self, "audio_screen", None), "xair", None) and self.audio_screen.xair.stop()
         self.hide()  # la ventana desaparece al instante; apagar el motor puede tardar y no debe verse como un bloqueo
         t0 = time.monotonic()
         self.timer.stop()
