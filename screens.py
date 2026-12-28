@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QI
                                QPushButton, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import glass
+import volume
+from xair_dialog import FADER_QSS
 from audio import BUS_NAMES, FLOOR_DB
 from core import audiofx
 from widgets import MasterStrip
@@ -31,7 +33,7 @@ class ScaleMeter(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.db, self.peak, self.peak_t, self.clip_until = -100.0, -100.0, 0.0, 0.0
-        self.setFixedWidth(46)
+        self.setFixedWidth(68)
         self.setMinimumHeight(120)
         self.setToolTip("Clic para apagar la luz roja")
 
@@ -62,7 +64,7 @@ class ScaleMeter(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         top, h = self.CLIP_BOX + 4.0, self.height() - self.CLIP_BOX - 8.0
-        bar = QRectF(self.width() - 16, top, 12, h)
+        bar = QRectF(self.width() - 36, top, 32, h)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 77, 94) if self.clipping() else QColor(255, 255, 255, 30))
         p.drawRoundedRect(QRectF(bar.x(), 0, bar.width(), self.CLIP_BOX), 2, 2)  # luz de saturación
@@ -225,7 +227,7 @@ def _small_btn(text: str, tip: str, checkable: bool = True) -> QToolButton:
     b.setToolTip(tip)
     b.setCheckable(checkable)
     b.setFocusPolicy(Qt.NoFocus)
-    b.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; min-width: 26px; }")
+    b.setStyleSheet("QToolButton { padding: 5px 0; font-size: 12px; min-width: 26px; }")
     return b
 
 
@@ -239,23 +241,29 @@ class ChannelStrip(QFrame):
         self.inp, self.win = inp, win
         e = win.engine
         self.setObjectName("strip")
-        self.setFixedWidth(132)
+        self.setMinimumWidth(132)
+        self.setMaximumWidth(240)
         self._quiet_since: float | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(4)
         self.title = QLabel(inp.name)
-        self.title.setStyleSheet("font-size: 12px; font-weight: 600;")
+        self.title.setStyleSheet("font-size: 17px; font-weight: 700;")
         self.title.setToolTip(inp.name)
+        self.title.setWordWrap(True)  # los nombres largos pasan a la segunda línea en vez de cortarse
+        self.title.setMinimumHeight(46)  # dos líneas, para que todos los canales queden alineados
+        self.title.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.title.setMinimumWidth(10)
         lay.addWidget(self.title)
         mid = QHBoxLayout()
         mid.setSpacing(4)
         self.slider = QSlider(Qt.Vertical)
         self.slider.setRange(0, 100)
-        self.slider.setValue(round(inp.vol * 100))
+        self.slider.setValue(volume.vol_to_slider(inp.vol))
         self.slider.setMinimumHeight(200)
         self.slider.setToolTip("Volumen")
+        self.slider.setStyleSheet(FADER_QSS)
+        self.slider.setFixedWidth(44)
         self.meter = ScaleMeter()
         mid.addWidget(self.slider, 1, Qt.AlignHCenter)
         mid.addWidget(self.meter)
@@ -303,8 +311,9 @@ class ChannelStrip(QFrame):
         self._count_fx()
 
     def _on_volume(self, value: int) -> None:
-        self.win.engine.set_input_volume(self.inp, value / 100.0)
-        self.db.setText(vol_db(value / 100.0))
+        v = volume.slider_to_vol(value)
+        self.win.engine.set_input_volume(self.inp, v)
+        self.db.setText(vol_db(v))
 
     def set_name(self, name: str) -> None:
         self.title.setText(name)
@@ -437,7 +446,7 @@ class ChannelStrip(QFrame):
         silent = self._quiet_since is not None and now - self._quiet_since >= SILENT_S
         if silent != bool(self.property("silent")):
             self.setProperty("silent", silent)
-            self.title.setStyleSheet("font-size: 12px; font-weight: 600;" + (" color: #ffb340;" if silent else ""))
+            self.title.setStyleSheet("font-size: 17px; font-weight: 700;" + (" color: #ffb340;" if silent else ""))
             self.title.setToolTip(self.inp.name + (f"\nSin señal hace más de {int(SILENT_S)} s" if silent else ""))
 
     def mousePressEvent(self, event) -> None:
@@ -512,7 +521,7 @@ class AudioScreen(QWidget):
         self.row = QHBoxLayout(holder)
         self.row.setContentsMargins(0, 4, 0, 4)
         self.row.setSpacing(10)
-        self.row.addStretch(1)
+        self.row.addStretch(0)
         sc.setWidget(holder)
         cl.addWidget(sc, 1)
         body.addWidget(chans, 1)
@@ -526,6 +535,8 @@ class AudioScreen(QWidget):
         mrow = QHBoxLayout()
         mrow.setSpacing(6)
         self.mslider = QSlider(Qt.Vertical)
+        self.mslider.setStyleSheet(FADER_QSS)
+        self.mslider.setFixedWidth(44)
         self.mslider.setRange(0, 100)
         self.mslider.setMinimumHeight(200)
         self.mslider.setToolTip("Volumen master")
@@ -605,7 +616,7 @@ class AudioScreen(QWidget):
             s.menu_requested.connect(w.on_tile_menu)
             _link(small, s)
             self.big[uid] = s
-            self.row.insertWidget(self.row.count() - 1, s)
+            self.row.insertWidget(self.row.count() - 1, s, 1)
         for uid, s in self.big.items():
             s.set_name(w.strips[uid].inp.name)  # por si el input cambió de nombre
             s.setVisible(s.inp.name not in self._hidden())
@@ -613,7 +624,7 @@ class AudioScreen(QWidget):
         if not self._master_ready and w.master is not None:
             self._master_ready = True
             _link_slider(w.master, _Alias(self.mslider))
-            self.mslider.valueChanged.connect(lambda v: w.engine.set_master_volume(v / 100.0))
+            self.mslider.valueChanged.connect(lambda v: w.engine.set_master_volume(volume.slider_to_vol(v)))
             self.listen.toggled.connect(w.master.listen.setChecked)
             w.master.listen.toggled.connect(self.listen.setChecked)
             self.buses_btn.clicked.connect(w.open_buses)
@@ -723,7 +734,7 @@ class AudioScreen(QWidget):
         if self._master_ready:
             for i, m in enumerate(self.bus_meters):
                 m.set_db(w.engine.bus_level_db(i))
-            self.mdb.setText(vol_db(self.mslider.value() / 100.0))
+            self.mdb.setText(vol_db(volume.slider_to_vol(self.mslider.value())))
         vt = w.tools.voice_tab
         self.vstatus.setText(vt.status.text())
         self.vlevel.setValue(vt.level.value())

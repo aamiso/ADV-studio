@@ -103,7 +103,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual([s["name"] for s in st["scenes"]], ["Inicio", "Alabanza"])
         self.assertTrue(st["scenes"][0]["live"] and st["scenes"][1]["preview"])
-        self.assertEqual(st["audio"], [{"id": 7, "name": "Micro", "vol": 50, "muted": False}])
+        self.assertEqual(st["audio"], [{"id": 7, "name": "Micro", "vol": 78, "muted": False}])
 
     def test_bloqueo_por_intentos(self):
         codes = [self.call("/api/state", pin="x")[0] for _ in range(remote.FAILS_MAX + 1)]

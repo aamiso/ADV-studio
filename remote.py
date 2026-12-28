@@ -15,6 +15,8 @@ import secrets
 import socket
 import threading
 import time
+
+import volume
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PySide6.QtCore import QObject, Qt, QTimer
@@ -175,7 +177,7 @@ class RemoteControl(QObject):
             "ready": True,
             "scenes": [{"i": i, "name": sc.name, "live": sc is e.program, "preview": sc is e.preview}
                        for i, sc in enumerate(e.scenes)],
-            "audio": [{"id": inp.uid, "name": inp.name, "vol": round(inp.vol * 100), "muted": bool(inp.source.muted)}
+            "audio": [{"id": inp.uid, "name": inp.name, "vol": volume.vol_to_slider(inp.vol), "muted": bool(inp.source.muted)}
                       for inp in e.inputs if inp.audio_enabled and not inp.tool],
             "bible": {"loaded": bool(e.bible), "live": e.text_visible("bible"),
                       "title": p.title if p else "", "text": p.text if p else ""},
@@ -202,7 +204,7 @@ class RemoteControl(QObject):
         if strip is not None:
             strip.slider.setValue(v)  # así el control de la app se mueve igual
         else:
-            self.win.engine.set_input_volume(inp, v / 100.0)
+            self.win.engine.set_input_volume(inp, volume.slider_to_vol(v))
         return {"ok": True}
 
     def a_mute(self, d: dict) -> dict:

@@ -66,3 +66,30 @@ class XAirTest(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             c.connect("127.0.0.1", 9, timeout=0.6)  # puerto sin nadie
         self.assertFalse(c.connected)
+
+
+class EqMathTest(unittest.TestCase):
+    def test_conversions(self):
+        for fn, inv, v in ((xair.x_to_hz, xair.hz_to_x, 1000.0), (xair.x_to_gain, xair.gain_to_x, 6.0),
+                           (xair.x_to_q, xair.q_to_x, 2.0)):
+            self.assertAlmostEqual(fn(inv(v)), v, places=6)
+        self.assertAlmostEqual(xair.x_to_hz(0), 20.0)
+        self.assertAlmostEqual(xair.x_to_hz(1), 20000.0, places=3)
+
+    def test_response(self):
+        peak = (2, 1000.0, 6.0, 1.0)
+        self.assertAlmostEqual(xair.band_db(*peak, 1000.0), 6.0, places=1)  # en su frecuencia da la ganancia pedida
+        self.assertAlmostEqual(xair.band_db(*peak, 20.0), 0.0, delta=0.2)  # lejos no toca nada
+        self.assertLess(xair.band_db(0, 200.0, 0.0, 0.7, 30.0), -10)  # corte de graves baja los graves
+        self.assertAlmostEqual(xair.band_db(0, 200.0, 0.0, 0.7, 10000.0), 0.0, delta=0.2)
+        self.assertGreater(xair.band_db(4, 8000.0, 6.0, 0.7, 20000.0), 4.0)  # repisa de agudos sube los agudos
+        self.assertGreater(xair.band_db(1, 200.0, 6.0, 0.7, 30.0), 4.0)  # repisa de graves
+        self.assertEqual(len(xair.eq_response([peak], [100.0, 1000.0])), 2)
+
+
+class LowcutTest(unittest.TestCase):
+    def test_lowcut(self):
+        self.assertAlmostEqual(xair.x_to_lowcut(0), 20.0)
+        self.assertAlmostEqual(xair.x_to_lowcut(1), 400.0)
+        self.assertAlmostEqual(xair.x_to_lowcut(xair.lowcut_to_x(100.0)), 100.0)
+        self.assertEqual(xair.solo_addr(3), "/-stat/solosw/03")

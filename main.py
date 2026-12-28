@@ -53,6 +53,7 @@ import sysmon  # noqa: E402
 import remote  # noqa: E402
 import screens  # noqa: E402
 import theme  # noqa: E402
+import volume  # noqa: E402
 from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
 from editor import PreviewEditor
@@ -728,10 +729,10 @@ class MainWindow(QMainWindow):
         for uid, strip in self.strips.items():  # los controles se ponen como quedó el motor
             inp = next((i for i in self.engine.inputs if i.uid == uid), None)
             if inp is not None:
-                strip.slider.setValue(round(inp.vol * 100))
+                strip.slider.setValue(volume.vol_to_slider(inp.vol))
                 strip.mute.setChecked(bool(inp.source.muted))
         if self.master is not None:
-            self.master.slider.setValue(round(self.engine.master_volume * 100))
+            self.master.slider.setValue(volume.vol_to_slider(self.engine.master_volume))
         self._refresh_overlays()
         self.save()
         if notes:

@@ -9,6 +9,8 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QPainter
 
 import fluent_ui
+import volume as volume_curve
+from xair_dialog import FADER_QSS
 from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
@@ -334,8 +336,10 @@ class _StripBase(QFrame):
         mid.setAlignment(Qt.AlignHCenter)
         self.slider = QSlider(Qt.Vertical)
         self.slider.setRange(0, 100)
-        self.slider.setValue(int(round(volume * 100)))
+        self.slider.setValue(volume_curve.vol_to_slider(volume))
         self.slider.setToolTip("Volumen")
+        self.slider.setStyleSheet(FADER_QSS)
+        self.slider.setFixedWidth(44)
         self.bar = LevelBar(vertical=True)
         self.bar.bg = QColor(colors["meter_bg"])
         mid.addWidget(self.slider)
@@ -389,8 +393,9 @@ class AudioStrip(_StripBase):
         self.lay.addLayout(row)
 
     def _on_volume(self, value: int) -> None:
-        self.engine.set_input_volume(self.inp, value / 100.0)
-        self.vol.setText(f"{value} %")
+        v = volume_curve.slider_to_vol(value)
+        self.engine.set_input_volume(self.inp, v)
+        self.vol.setText(volume_curve.db_text(v))
 
     def update_level(self) -> None:
         self.bar.set_db(self.inp.level_db)
@@ -428,8 +433,9 @@ class MasterStrip(_StripBase):
         self.lay.addWidget(self.buses)
 
     def _on_volume(self, value: int) -> None:
-        self.engine.set_master_volume(value / 100.0)
-        self.vol.setText(f"{value} %")
+        v = volume_curve.slider_to_vol(value)
+        self.engine.set_master_volume(v)
+        self.vol.setText(volume_curve.db_text(v))
 
     def update_level(self) -> None:
         self.bar.set_db(self.engine.master_level_db())
