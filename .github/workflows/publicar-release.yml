@@ -70,6 +70,7 @@ jobs:
 
       - name: Crear el instalador
         run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress; $env:Path += ";${env:ProgramFiles(x86)}\Inno Setup 6" }
           iscc installer\adv-studio.iss
           if (-not (Test-Path dist/ADV-Studio-Setup.exe)) { throw "No se creó ADV-Studio-Setup.exe" }
 

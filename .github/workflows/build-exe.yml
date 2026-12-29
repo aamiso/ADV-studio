@@ -74,9 +74,15 @@ jobs:
             if (-not (Test-Path "$d/_internal/assets/logo.png")) { throw "Falta assets/logo.png en $d" }
           }
 
-      - name: Subir el programa para descargarlo
+      - name: Crear el instalador
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress; $env:Path += ";${env:ProgramFiles(x86)}\Inno Setup 6" }
+          iscc installer\adv-studio.iss
+          if (-not (Test-Path dist/ADV-Studio-Setup.exe)) { throw "No se creó ADV-Studio-Setup.exe" }
+
+      - name: Subir el instalador para descargarlo
         uses: actions/upload-artifact@v4
         with:
-          name: ADV-Launcher-windows
-          path: dist/ADV-Launcher
+          name: ADV-Studio-Instalador
+          path: dist/ADV-Studio-Setup.exe
           if-no-files-found: error
