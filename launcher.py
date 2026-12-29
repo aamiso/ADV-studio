@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 import config
+import updater
 
 # shortcut: solo hay una app; para agregar otra basta una fila más en APPS.
 APPS = [("ADV Studio", "ADV-Transmiter-Studio")]
@@ -31,7 +32,7 @@ def choices(cfg: dict) -> tuple[str, str]:
     return cfg.get("theme", "auto"), "new" if cfg.get("fluent_ui", True) else "old"
 
 
-VERSION = "1.0.0"  # versión del programa; se compara con la última publicada en GitHub
+from version import VERSION  # versión del programa; se compara con la última publicada en GitHub
 RELEASES_API = "https://api.github.com/repos/aamiso/ADV-studio/releases/latest"
 
 
@@ -84,13 +85,49 @@ def save_choice(key: str, value) -> None:
     config.save(cfg, inputs)
 
 
-def run() -> int:
-    from PySide6.QtCore import QObject, QSize, Qt, Signal, Slot
-    from PySide6.QtGui import QActionGroup, QPixmap
-    from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QToolButton,
-                                   QVBoxLayout, QWidget)
+STYLE = """
+QWidget { background: #0f1013; color: #eceef2; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 14px; }
+QLabel { background: transparent; }
+QFrame#side { background: #15171b; border: none; border-right: 1px solid #262930; }
+QFrame#side QLabel { font-weight: 700; font-size: 16px; }
+QFrame#side QLabel#ver { color: #7d828c; font-weight: 400; font-size: 12px; }
+QPushButton#nav { text-align: left; border: none; border-radius: 8px; padding: 10px 14px; background: transparent; color: #a9aeb8; font-weight: 600; }
+QPushButton#nav:hover { background: #1e2127; color: #eceef2; }
+QPushButton#nav:checked { background: #23272f; color: #ffffff; }
+QLabel#title { font-size: 24px; font-weight: 700; }
+QLabel#sub, QLabel#section { color: #8b909b; font-size: 12px; }
+QLabel#section { font-weight: 700; padding-top: 10px; }
+QFrame#card { background: #17191e; border: 1px solid #272b33; border-radius: 16px; }
+QFrame#card:hover { border-color: #3a404c; }
+QFrame#banner { background: #13233d; border: 1px solid #25457a; border-radius: 12px; }
+QLabel#name { font-size: 18px; font-weight: 700; }
+QLabel#chip { border-radius: 9px; padding: 2px 10px; font-size: 12px; font-weight: 700; background: #153a26; color: #5fe0a0; }
+QLabel#chip[state="new"] { background: #163560; color: #8cc2ff; }
+QLabel#chip[state="off"] { background: #2a2d34; color: #9aa0ab; }
+QPushButton { background: #22252c; border: 1px solid #333844; border-radius: 10px; padding: 9px 18px; font-weight: 600; }
+QPushButton:hover { background: #2b2f38; }
+QPushButton:focus, QCheckBox:focus, QRadioButton:focus { outline: none; border: 1px solid #4c9aff; }
+QPushButton#primary { background: #1f6fe0; border-color: #1f6fe0; color: #ffffff; }
+QPushButton#primary:hover { background: #2b7cf0; }
+QPushButton:disabled { background: #1b1d22; color: #5d626c; border-color: #262930; }
+QCheckBox, QRadioButton { padding: 4px; spacing: 10px; border: 1px solid transparent; }
+QCheckBox:disabled, QRadioButton:disabled { color: #5d626c; }
+QCheckBox::indicator, QRadioButton::indicator { width: 14px; height: 14px; border: 2px solid #6b7180; background: #15171b; }
+QCheckBox::indicator { border-radius: 4px; }
+QRadioButton::indicator { border-radius: 9px; }
+QCheckBox::indicator:checked { border-color: #4c9aff; background: #1f6fe0; }
+QRadioButton::indicator:checked { width: 8px; height: 8px; border: 5px solid #1f6fe0; background: #ffffff; }
+QRadioButton::indicator:disabled { border-color: #3a3e47; }
+"""
 
-    from icons import icon, logo_icon, asset
+
+def run() -> int:
+    from PySide6.QtCore import QObject, Qt, Signal, Slot
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+                                   QMessageBox, QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
+
+    from icons import logo_icon, asset
 
     if sys.platform == "win32":
         import ctypes
@@ -98,51 +135,11 @@ def run() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("ADV Launcher")
     app.setWindowIcon(logo_icon())
-    app.setStyleSheet("""
-        QWidget { background: #0e0e10; color: #ececee; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 14px; }
-        QLabel#title { font-size: 26px; font-weight: 700; }
-        QLabel#section { color: #8e8e96; font-size: 12px; font-weight: 600; }
-        QFrame#row { background: #18181b; border: 2px solid #2a2a2f; border-radius: 14px; }
-        QFrame#row QLabel { background: transparent; font-weight: 600; font-size: 15px; }
-        QPushButton, QToolButton { background: #202024; border: 2px solid #34343a; border-radius: 12px; padding: 8px 18px; font-weight: 600; }
-        QPushButton:hover, QToolButton:hover { background: #2a2a30; border-color: #55555e; }
-        QPushButton#open { background: #ececee; color: #111113; border-color: #ececee; }
-        QPushButton#open:hover { background: #ffffff; }
-        QToolButton { padding: 8px; }
-        QLabel#update { color: #7fd3ff; font-weight: 600; }
-        QLabel#update a { color: #7fd3ff; }
-        QToolButton::menu-indicator { image: none; }
-        QMenu { background: #18181b; border: 1px solid #34343a; border-radius: 12px; padding: 6px; }
-        QMenu::item { padding: 7px 22px 7px 26px; border-radius: 8px; }
-        QMenu::item:selected { background: #2a2a30; }
-        QMenu::item:disabled { color: #5a5a62; }
-        QMenu::separator { height: 1px; background: #2a2a2f; margin: 6px 8px; }
-    """)
-    win = QWidget()
-    win.setWindowTitle("ADV Launcher")
-    win.setMinimumSize(460, 320)  # se puede agrandar
-    win.resize(520, 360)
-    lay = QVBoxLayout(win)
-    lay.setContentsMargins(28, 26, 28, 26)
-    lay.setSpacing(10)
-    def logo(height: int) -> QLabel:
-        lb = QLabel()
-        lb.setPixmap(QPixmap(str(asset("logo.png"))).scaledToHeight(height, Qt.SmoothTransformation))
-        return lb
-    head = QHBoxLayout()
-    head.setSpacing(12)
-    head.addWidget(logo(36))
-    title = QLabel("ADV Launcher")
-    title.setObjectName("title")
-    head.addWidget(title, 1)
-    lay.addLayout(head)
-    lay.addSpacing(14)
-    section = QLabel("Apps")
-    section.setObjectName("section")
-    lay.addWidget(section)
+    app.setStyleSheet(STYLE)
 
-    here = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-    cfg = config.load()[0]  # se lee una sola vez; las opciones que cambie el menú se anotan aquí también
+    frozen = bool(getattr(sys, "frozen", False))
+    here = Path(sys.executable).parent if frozen else Path(__file__).parent
+    cfg = config.load()[0]  # se lee una sola vez; las opciones que se cambien aquí se anotan también en memoria
 
     def set_opt(key: str, value) -> None:
         cfg[key] = value
@@ -157,110 +154,243 @@ def run() -> int:
         except OSError as exc:
             QMessageBox.warning(win, "ADV Launcher", f"No se pudo abrir:\n{path}\n{exc}")
 
-    for name, folder in APPS:
-        row = QFrame()
-        row.setObjectName("row")
-        h = QHBoxLayout(row)
-        h.setContentsMargins(16, 12, 12, 12)
-        h.addWidget(logo(26))
-        h.addWidget(QLabel(name), 1)
-        open_btn = QPushButton("OPEN")
-        open_btn.setObjectName("open")
-        gear = QToolButton()
-        gear.setIcon(icon("gear", "#ececee"))
-        gear.setIconSize(QSize(18, 18))
-        gear.setToolTip("Opciones")
-        gear.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(gear)
-        gear.setMenu(menu)
+    def label(text: str, name: str = "") -> QLabel:
+        lb = QLabel(text)
+        lb.setObjectName(name)
+        return lb
 
-        def build_menu(menu=menu):
-            """El menú se arma al abrirlo por primera vez, no al arrancar: la ventana aparece antes."""
-            if menu.actions():
-                return
-            theme, version = choices(cfg)
-            new_ver = QActionGroup(menu)
-            new_ver.setExclusive(True)
-            themes = QActionGroup(menu)
-            themes.setExclusive(True)
-            menu.addSection("Tema")
-            theme_acts = {}
-            for key, label in (("dark", "Oscuro"), ("light", "Claro")):
-                a = menu.addAction(label)
-                a.setCheckable(True)
-                a.setChecked(theme == key or (theme == "auto" and key == "dark"))
-                themes.addAction(a)
-                theme_acts[key] = a
-                a.triggered.connect(lambda _=False, k=key: set_opt("theme", k))
-            menu.addSeparator()
-            menu.addSection("Versión")
-            for key, label in (("old", "Antigua (diseño clásico)"), ("new", "Nueva (diseño nuevo, solo oscuro)")):
-                a = menu.addAction(label)
-                a.setCheckable(True)
-                a.setChecked(version == key)
-                new_ver.addAction(a)
+    def logo(height: int) -> QLabel:
+        lb = QLabel()
+        lb.setPixmap(QPixmap(str(asset("logo.png"))).scaledToHeight(height, Qt.SmoothTransformation))
+        return lb
 
-                def pick(_=False, k=key):
-                    set_opt("fluent_ui", k == "new")
-                    theme_acts["light"].setEnabled(k == "old")  # el diseño nuevo solo existe en oscuro
-                a.triggered.connect(pick)
-            theme_acts["light"].setEnabled(version == "old")
-            menu.addSeparator()
-            close_act = menu.addAction("Cerrar el launcher al abrir la app")
-            close_act.setCheckable(True)
-            close_act.setChecked(close_on_launch(cfg))
-            close_act.triggered.connect(lambda on: set_opt("launcher_close", bool(on)))
-            upd_act = menu.addAction("Buscar versión nueva al abrir")
-            upd_act.setCheckable(True)
-            upd_act.setChecked(bool(cfg.get("check_updates", True)))
-            upd_act.triggered.connect(lambda on: set_opt("check_updates", bool(on)))
-            bench_act = menu.addAction("Registrar rendimiento (CSV)")
-            bench_act.setCheckable(True)
-            bench_act.setChecked(bool(cfg.get("bench")))
-            bench_act.triggered.connect(lambda on: set_opt("bench", bool(on)))
-            menu.addSeparator()
-            menu.addSection("Ayuda")
-            menu.addAction("Abrir carpeta de configuración").triggered.connect(lambda: safe_open(config.config_dir()))
-            menu.addAction("Ver log.txt").triggered.connect(
-                lambda: safe_open(log_path(here, bool(getattr(sys, "frozen", False)), folder)))
-        menu.aboutToShow.connect(build_menu)
+    def button(text: str, slot=None, name: str = "") -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName(name)
+        b.setCursor(Qt.PointingHandCursor)
+        if slot:
+            b.clicked.connect(lambda *_: slot())
+        return b
 
-        def launch(_=False, folder=folder, name=name):
-            cmd = studio_cmd(here, bool(getattr(sys, "frozen", False)), folder)
+    win = QWidget()
+    win.setWindowTitle("ADV Launcher")
+    win.setMinimumSize(700, 440)
+    win.resize(860, 540)
+    root = QHBoxLayout(win)
+    root.setContentsMargins(0, 0, 0, 0)
+    root.setSpacing(0)
+
+    # --- barra lateral ---
+    side = QFrame()
+    side.setObjectName("side")
+    side.setFixedWidth(190)
+    sl = QVBoxLayout(side)
+    sl.setContentsMargins(14, 20, 14, 14)
+    sl.setSpacing(4)
+    brand = QHBoxLayout()
+    brand.setSpacing(10)
+    brand.addWidget(logo(28))
+    brand.addWidget(label("ADV Launcher"), 1)
+    sl.addLayout(brand)
+    sl.addSpacing(18)
+    pages = QStackedWidget()
+    nav = QButtonGroup(win)
+    for i, text in enumerate(("Apps", "Ajustes")):
+        b = button(text, name="nav")
+        b.setCheckable(True)
+        b.setChecked(i == 0)
+        nav.addButton(b, i)
+        sl.addWidget(b)
+    nav.idClicked.connect(pages.setCurrentIndex)
+    sl.addStretch(1)
+    sl.addWidget(label(f"Versión {VERSION}", "ver"))
+    root.addWidget(side)
+    root.addWidget(pages, 1)
+
+    def page(title: str, subtitle: str) -> QVBoxLayout:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(28, 24, 28, 24)
+        lay.setSpacing(10)
+        lay.addWidget(label(title, "title"))
+        lay.addWidget(label(subtitle, "sub"))
+        lay.addSpacing(8)
+        pages.addWidget(w)
+        return lay
+
+    # --- página Apps ---
+    apps = page("Apps", "Tus programas ADV en un solo lugar")
+    banner = QFrame()
+    banner.setObjectName("banner")
+    banner.setVisible(False)
+    bl = QHBoxLayout(banner)
+    bl.setContentsMargins(16, 10, 10, 10)
+    update = QLabel()
+    update.setOpenExternalLinks(True)
+    update.setWordWrap(True)
+    bl.addWidget(update, 1)
+    upd_btn = button("Actualizar ahora", name="primary")
+    upd_btn.setVisible(False)
+    bl.addWidget(upd_btn)
+    apps.addWidget(banner)
+
+    grid = QGridLayout()
+    grid.setSpacing(14)
+    chips = []
+    for n, (name, folder) in enumerate(APPS):
+        cmd = studio_cmd(here, frozen, folder)
+        installed = Path(cmd[-1]).exists()
+
+        def launch(cmd=cmd, name=name):
             try:
-                subprocess.Popen(cmd, cwd=str(Path(cmd[0]).parent) if getattr(sys, "frozen", False) else str(here))
+                subprocess.Popen(cmd, cwd=str(Path(cmd[0]).parent) if frozen else str(here))
             except OSError as exc:
                 QMessageBox.warning(win, "ADV Launcher", f"No se pudo abrir {name}.\n{exc}")
                 return
             if close_on_launch(cfg):  # libera la memoria del launcher mientras ADV Studio trabaja
                 app.quit()
-        open_btn.clicked.connect(launch)
-        h.addWidget(open_btn)
-        h.addWidget(gear)
-        lay.addWidget(row)
-    update = QLabel()
-    update.setObjectName("update")
-    update.setOpenExternalLinks(True)
-    update.setVisible(False)
-    lay.addWidget(update)
-    lay.addStretch(1)
 
-    class Found(QObject):  # el hilo de internet emite; el aviso se dibuja en el hilo de la ventana
-        got = Signal(str, str)
+        card = QFrame()
+        card.setObjectName("card")
+        card.setFixedWidth(280)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(18, 18, 18, 18)
+        cl.setSpacing(8)
+        top = QHBoxLayout()
+        top.addWidget(logo(46))
+        top.addStretch(1)
+        chip = label("Instalado" if installed else "No instalado", "chip")
+        chip.setProperty("state", "ok" if installed else "off")
+        chips.append(chip)
+        top.addWidget(chip, 0, Qt.AlignTop)
+        cl.addLayout(top)
+        cl.addSpacing(6)
+        cl.addWidget(label(name, "name"))
+        desc = label("Transmisión en vivo: cámaras, audio, textos y versículos.", "sub")
+        desc.setWordWrap(True)
+        cl.addWidget(desc)
+        info = label(f"Versión {VERSION}", "sub")
+        cl.addWidget(info)
+        cl.addSpacing(8)
+        open_btn = button("Abrir", launch, "primary")
+        open_btn.setEnabled(installed)
+        cl.addWidget(open_btn)
+        row = QHBoxLayout()
+        row.addWidget(button("Ver log", lambda folder=folder: safe_open(log_path(here, frozen, folder))))
+        row.addWidget(button("Carpeta", lambda: safe_open(config.config_dir())))
+        cl.addLayout(row)
+        grid.addWidget(card, n // 2, n % 2)
+    grid.setColumnStretch(2, 1)
+    apps.addLayout(grid)
+    apps.addStretch(1)
 
-        @Slot(str, str)
-        def show_update(self, tag: str, url: str) -> None:
-            update.setText(f'Hay una versión nueva: {tag}. <a href="{url}" style="color:#7fd3ff">Descargar</a>')
-            update.setVisible(True)
+    # --- página Ajustes ---
+    opts = page("Ajustes", "Se guardan solos y ADV Studio los usa la próxima vez que abra")
+    theme, version = choices(cfg)
+
+    def radios(title: str, items, current: str, pick) -> dict:
+        opts.addWidget(label(title, "section"))
+        group = QButtonGroup(win)
+        out = {}
+        for key, text in items:
+            r = QRadioButton(text)
+            r.setChecked(key == current)
+            r.clicked.connect(lambda _=False, k=key: pick(k))
+            group.addButton(r)
+            opts.addWidget(r)
+            out[key] = r
+        return out
+
+    def pick_version(key: str) -> None:
+        set_opt("fluent_ui", key == "new")
+        themes["light"].setEnabled(key == "old")  # el diseño nuevo solo existe en oscuro
+
+    themes = radios("Tema de ADV Studio", (("dark", "Oscuro"), ("light", "Claro")),
+                    "dark" if theme == "auto" else theme, lambda k: set_opt("theme", k))
+    radios("Diseño de ADV Studio", (("new", "Nuevo (solo oscuro)"), ("old", "Clásico")), version, pick_version)
+    themes["light"].setEnabled(version == "old")
+    opts.addWidget(label("Launcher", "section"))
+    for key, text, value in (("launcher_close", "Cerrar el launcher al abrir la app", close_on_launch(cfg)),
+                             ("check_updates", "Buscar versión nueva al abrir", bool(cfg.get("check_updates", True))),
+                             ("bench", "Registrar rendimiento (CSV)", bool(cfg.get("bench")))):
+        c = QCheckBox(text)
+        c.setChecked(value)
+        c.toggled.connect(lambda on, k=key: set_opt(k, bool(on)))
+        opts.addWidget(c)
+    opts.addStretch(1)
+
+    class Found(QObject):  # los hilos emiten; todo lo que se dibuja pasa en el hilo de la ventana
+        got = Signal(str, str, str)  # etiqueta, enlace, archivo de actualización ("" si no hay)
+        progress = Signal(float)
+        done = Signal(str, str, str)  # carpeta nueva, carpeta temporal, error
+
+        @Slot(str, str, str)
+        def show_update(self, tag: str, url: str, asset: str) -> None:
+            update.setText(f'Hay una versión nueva: {tag}. <a href="{url}" style="color:#8cc2ff">Ver novedades</a>')
+            banner.setVisible(True)
+            for chip in chips:
+                chip.setText("Actualización")
+                chip.setProperty("state", "new")
+                chip.style().polish(chip)
+            if asset and updater.install_dir():  # solo si está instalado y se puede escribir en su carpeta
+                upd_btn.setProperty("asset", asset)
+                upd_btn.setProperty("tag", tag)
+                upd_btn.setVisible(True)
+
+        @Slot(float)
+        def show_progress(self, f: float) -> None:
+            update.setText(f"Descargando la actualización... {int(f * 100)} %")
+
+        @Slot(str, str, str)
+        def finished(self, src: str, tmp: str, error: str) -> None:
+            if error:
+                upd_btn.setEnabled(True)
+                update.setText(f"No se pudo actualizar: {error}")
+                return
+            update.setText("Instalando... el launcher se reiniciará solo.")
+            try:
+                updater.start_install(Path(src), updater.install_dir(), Path(tmp))
+            except OSError as ex:
+                upd_btn.setEnabled(True)
+                update.setText(f"No se pudo iniciar la instalación: {ex}")
+                return
+            app.quit()
 
     found = Found()
     win.found = found  # lo mantiene vivo mientras la ventana exista
     found.got.connect(found.show_update)
+    found.progress.connect(found.show_progress)
+    found.done.connect(found.finished)
+
+    def do_update() -> None:
+        tag = str(upd_btn.property("tag"))
+        ok = QMessageBox.question(win, "ADV Launcher", f"Se descargará la versión {tag} (unos 150 MB) y el launcher se "
+                                  "reiniciará.\n\nGuarda tu trabajo y cierra ADV Studio antes de seguir. ¿Actualizar ahora?")
+        if ok != QMessageBox.Yes:
+            return
+        url, sha, size = str(upd_btn.property("asset")).split("|")
+        upd_btn.setEnabled(False)
+        update.setText("Descargando la actualización... 0 %")
+
+        def work() -> None:
+            try:
+                src, tmp = updater.prepare(url, sha, int(size), found.progress.emit)
+                found.done.emit(str(src), str(tmp), "")
+            except Exception as ex:  # noqa: BLE001  cualquier fallo se le muestra al usuario; no se instala nada
+                found.done.emit("", "", str(ex) or ex.__class__.__name__)
+        threading.Thread(target=work, daemon=True).start()
+    upd_btn.clicked.connect(do_update)
 
     def check() -> None:  # en un hilo aparte: la ventana no espera a internet
-        rel = latest_release()
-        if rel and is_newer(rel[0]):
-            found.got.emit(*rel)
+        rel = updater.fetch_release()
+        try:
+            tag, url = str(rel["tag_name"]), str(rel["html_url"])
+        except (TypeError, KeyError):
+            return
+        if not url.startswith("https://github.com/") or not is_newer(tag):
+            return
+        a = updater.pick_asset(rel)
+        found.got.emit(tag, url, "|".join((a[0], a[1], str(a[2]))) if a else "")
     if cfg.get("check_updates", True):
         threading.Thread(target=check, daemon=True).start()
     win.show()

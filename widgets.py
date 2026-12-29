@@ -10,7 +10,6 @@ from PySide6.QtGui import QColor, QPainter
 
 import fluent_ui
 import volume as volume_curve
-from xair_dialog import FADER_QSS
 from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
@@ -338,8 +337,6 @@ class _StripBase(QFrame):
         self.slider.setRange(0, 100)
         self.slider.setValue(volume_curve.vol_to_slider(volume))
         self.slider.setToolTip("Volumen")
-        self.slider.setStyleSheet(FADER_QSS)
-        self.slider.setFixedWidth(44)
         self.bar = LevelBar(vertical=True)
         self.bar.bg = QColor(colors["meter_bg"])
         mid.addWidget(self.slider)
@@ -347,7 +344,7 @@ class _StripBase(QFrame):
         self.slider.setMinimumHeight(110)
         self.lay.addLayout(mid, 1)
 
-        self.vol = QLabel(f"{self.slider.value()} %")
+        self.vol = QLabel(volume_curve.db_text(volume))
         self.vol.setObjectName("sub")
         self.vol.setStyleSheet("font-size: 11px;")
         self.vol.setAlignment(Qt.AlignCenter)

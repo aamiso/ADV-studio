@@ -22,6 +22,25 @@ No necesita tener OBS instalado.
 Si algo falla, el programa crea un archivo **log.txt** junto al `.exe`. Pega su contenido
 cuando pidas ayuda.
 
+## Instalar y actualizar
+
+Cada versión publicada en **Releases** trae dos archivos:
+
+- **ADV-Studio-Setup.exe**: el instalador. Se instala solo para tu usuario (no pide administrador) y crea los accesos
+  directos. Abre siempre **ADV Studio** desde el acceso directo (es el launcher).
+- **ADV-Launcher-windows.zip**: lo usa el launcher para actualizarse. No hace falta bajarlo a mano.
+
+Cuando hay una versión nueva, el launcher avisa y muestra **Actualizar ahora**: descarga el archivo, comprueba que es el
+correcto y se reinicia solo. Cierra ADV Studio antes de actualizar.
+
+### Cómo publicar una versión nueva
+
+1. En GitHub: **Releases > Draft a new release**.
+2. En **Choose a tag** escribe la versión, por ejemplo `v1.1.0`, y elige **Create new tag**.
+3. Pulsa **Publish release**.
+4. En la pestaña **Actions** se ejecuta **Publicar release**. A los 10 a 20 minutos el release trae los dos archivos y el
+   launcher de todos empezará a avisar.
+
 ## Licencia
 
 GNU GPL v3 (ver `LICENSE`). El motor de OBS usa GPL, por eso este programa también es de código abierto.

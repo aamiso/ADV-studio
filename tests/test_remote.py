@@ -28,7 +28,11 @@ class FakeWin(QWidget):
         self.mic = Obj(uid=7, name="Micro", vol=0.5, audio_enabled=True, tool=False, source=self.src)
         self.sc = [Obj(name="Inicio"), Obj(name="Alabanza")]
         self.vols, self.mutes, self.texts = [], [], []
-        eng = Obj(scenes=self.sc, program=self.sc[0], preview=self.sc[1], inputs=[self.mic], bible={"x": 1},
+        self.sug = [Obj(ref="Juan 3:16", percent=85, passage=Obj(text="Porque de tal manera amó Dios al mundo")),
+                    Obj(ref="Salmo 23:1", percent=62, passage=Obj(text="Jehová es mi pastor"))]
+        sess = Obj(suggestions=Obj(items=self.sug), show=lambda c: self.texts.append(("sug", c.ref)),
+                   hide_ref=lambda: self.texts.append(("hideref",)))
+        eng = Obj(W=1280, H=720, scenes=self.sc, program=self.sc[0], preview=self.sc[1], inputs=[self.mic], bible={"x": 1},
                   streaming=False, recording=False, effect=None,
                   text_visible=lambda t: False, hide_text=lambda t: self.texts.append(("hide", t)),
                   set_input_volume=lambda i, v: self.vols.append(v), set_muted=lambda i, on: self.mutes.append(on))
@@ -50,6 +54,8 @@ class FakeWin(QWidget):
                 win.texts.append(("step", n, chapter))
 
         self.tools = Tools()
+        self.tools.voice_tab = Obj(c=Obj(session=sess), _do=lambda fn: fn(),
+                                   discard=lambda c: self.sug.remove(c))
         self.tools.ref = Obj(setText=lambda t: setattr(self.tools, "last", t))
 
     def on_select_input(self, sc):
@@ -65,6 +71,12 @@ def free_port():
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+def req_raw(port, path, pin="1234"):
+    r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"X-Pin": pin})
+    with urllib.request.urlopen(r, timeout=6) as f:
+        return f.status, f.read()
 
 
 def req(port, path, body=None, pin="1234"):
@@ -88,9 +100,9 @@ class RemoteTest(unittest.TestCase):
     def tearDown(self):
         self.rc.stop()
 
-    def call(self, *a, **k):
+    def call(self, *a, fn=req, **k):
         """Hace el pedido desde otro hilo mientras el hilo de Qt atiende la cola, como en la app."""
-        t = threading.Thread(target=lambda: self.out.append(req(self.port, *a, **k)))
+        t = threading.Thread(target=lambda: self.out.append(fn(self.port, *a, **k)))
         t.start()
         while t.is_alive():
             app.processEvents()
@@ -135,7 +147,54 @@ class RemoteTest(unittest.TestCase):
 
     def test_pagina_sin_pin(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=5) as f:
-            self.assertIn(b"ADV Studio", f.read())
+            body = f.read()
+        self.assertIn(b"ADV Studio", body)
+        self.assertIn(b"\\'show\\'", body)  # las comillas de los botones llegan escapadas al JavaScript
+
+    def test_sugeridos(self):
+        code, st = self.call("/api/state")
+        self.assertEqual([(x["ref"], x["pct"]) for x in st["suggest"]], [("Juan 3:16", 85), ("Salmo 23:1", 62)])
+        code, st = self.call("/api/suggest", {"act": "show", "i": 1})
+        self.assertEqual(self.win.texts, [("sug", "Salmo 23:1")])
+        code, st = self.call("/api/suggest", {"act": "discard", "i": 0})
+        self.assertEqual([x["ref"] for x in st["suggest"]], ["Salmo 23:1"])
+        self.assertEqual(self.call("/api/suggest", {"act": "show", "i": 5})[0], 400)  # ya no está en la lista
+        self.call("/api/suggest", {"act": "hide"})
+        self.assertEqual(self.win.texts[-1], ("hideref",))
+
+    def _bad_pin(self):
+        t = threading.Thread(target=lambda: self.out.append(self._try_bad()))
+        t.start()
+        while t.is_alive():
+            app.processEvents()
+            t.join(0.01)
+        raise self.out[-1]
+
+    def _try_bad(self):
+        try:
+            req_raw(self.port, "/api/frame", pin="0000")
+        except urllib.error.HTTPError as ex:
+            return ex
+        return AssertionError("debía fallar")
+
+    def test_pantallita(self):
+        added, removed = [], []
+        feed = self.rc.feed = remote.ProgramFeed(lambda: (1280, 720), add=lambda fn, w, h: added.append((fn, w, h)) or "h",
+                                                 remove=removed.append)
+        with self.assertRaises(urllib.error.HTTPError):
+            self._bad_pin()
+        self.assertFalse(feed.active)  # con PIN malo no se enciende
+        code, body = self.call("/api/frame", fn=req_raw)
+        self.assertEqual(code, 204)  # encendió, pero aún no llega un cuadro
+        self.assertEqual((added[0][1], added[0][2]), (480, 270))
+        w, h = 480, 270
+        added[0][0]([bytes([20, 120, 220, 255]) * (w * h)], [w * 4], w, h, 7, 0)  # un cuadro BGRA
+        code, body = self.call("/api/frame", fn=req_raw)
+        self.assertEqual((code, body[:2]), (200, b"\xff\xd8"))  # JPEG
+        feed._asked -= 60  # pasaron los segundos sin pedidos
+        feed.check()
+        self.assertEqual(removed, ["h"])
+        self.assertFalse(feed.active)
 
 
 if __name__ == "__main__":

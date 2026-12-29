@@ -1,0 +1,79 @@
+name: Publicar release (instalador y actualización)
+
+# Se ejecuta solo cuando publicas un release en GitHub (Releases > Draft a new release > Publish release).
+# Arma el programa, crea ADV-Studio-Setup.exe (instalador) y ADV-Launcher-windows.zip (lo que descarga el launcher
+# para actualizarse) y los agrega a ese mismo release. Tarda unos 10 a 20 minutos.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar el código de la etiqueta del release
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Poner la versión del release en el programa
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          $ver = $tag.TrimStart('v','V')
+          if ($ver -notmatch '^\d+(\.\d+)*$') { throw "La etiqueta '$tag' no es una versión como v1.2.0" }
+          Set-Content -Path version.py -Value "VERSION = `"$ver`"" -Encoding utf8
+          "ADV_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-Content version.py
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Pruebas
+        run: python -m unittest discover -s tests -v
+
+      - name: Armar ADV Studio
+        run: >
+          pyinstaller --noconfirm --windowed
+          --name ADV-Transmiter-Studio
+          --icon assets/logo.ico
+          --add-data "assets;assets"
+          --collect-all pylibobs
+          --collect-all vosk
+          --collect-all sounddevice
+          --collect-all _sounddevice_data
+          --collect-all fluent_blue
+          --hidden-import PySide6.QtSvg
+          main.py
+
+      - name: Armar ADV Launcher y juntar todo
+        run: |
+          pyinstaller --noconfirm --windowed --name ADV-Launcher --icon assets/logo.ico --add-data "assets;assets" launcher.py
+          New-Item -ItemType Directory -Force dist/ADV-Launcher/apps | Out-Null
+          Move-Item dist/ADV-Transmiter-Studio dist/ADV-Launcher/apps/ADV-Transmiter-Studio
+          if (-not (Test-Path dist/ADV-Launcher/ADV-Launcher.exe)) { throw "Falta ADV-Launcher.exe" }
+          if (-not (Test-Path dist/ADV-Launcher/apps/ADV-Transmiter-Studio/ADV-Transmiter-Studio.exe)) { throw "Falta ADV-Transmiter-Studio.exe" }
+
+      - name: Crear el zip de actualización (ADV-Launcher.exe en la raíz del zip)
+        run: Compress-Archive -Path dist/ADV-Launcher/* -DestinationPath dist/ADV-Launcher-windows.zip -CompressionLevel Optimal
+
+      - name: Crear el instalador
+        run: |
+          iscc installer\adv-studio.iss
+          if (-not (Test-Path dist/ADV-Studio-Setup.exe)) { throw "No se creó ADV-Studio-Setup.exe" }
+
+      - name: Agregar los archivos al release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/ADV-Studio-Setup.exe dist/ADV-Launcher-windows.zip --clobber
