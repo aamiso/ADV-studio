@@ -107,7 +107,7 @@ class ScriptTest(unittest.TestCase):
         t = updater.script_text(Path("C:/n"), Path("C:/Programas/ADV"), 4321, Path("C:/tmp/u"))
         self.assertIn('PID eq 4321', t)
         self.assertIn(updater.STUDIO_EXE, t)  # espera también a ADV Studio
-        self.assertIn('robocopy "C:/n" "C:/Programas/ADV" /E', t)
+        self.assertIn(f'robocopy "{Path("C:/n")}" "{Path("C:/Programas/ADV")}" /E', t)  # en Windows las barras son \\
         self.assertNotIn("/MIR", t)  # nunca borra lo que ya hay en la carpeta
         self.assertLess(t.index("robocopy"), t.index("start"))
 
