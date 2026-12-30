@@ -3,7 +3,6 @@ import io
 import os
 import tempfile
 import unittest
-import zipfile
 from pathlib import Path
 
 import updater
@@ -24,12 +23,6 @@ class Resp(io.BytesIO):
 
     def __exit__(self, *a):
         return False
-
-
-def make_zip(path: Path, names: dict) -> None:
-    with zipfile.ZipFile(path, "w") as z:
-        for n, data in names.items():
-            z.writestr(n, data)
 
 
 class PickTest(unittest.TestCase):
@@ -77,39 +70,12 @@ class DownloadTest(unittest.TestCase):
             self.run_dl(b"", SHA, 0, url="https://malo.example/x.zip")
 
 
-class ExtractTest(unittest.TestCase):
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp())
-
-    def test_raiz_y_carpeta_unica(self):
-        make_zip(self.tmp / "a.zip", {updater.LAUNCHER_EXE: "x", "_internal/d.dll": "y"})
-        self.assertEqual(updater.extract(self.tmp / "a.zip", self.tmp / "a"), (self.tmp / "a").resolve())
-        make_zip(self.tmp / "b.zip", {"ADV-Launcher/" + updater.LAUNCHER_EXE: "x"})
-        self.assertEqual(updater.extract(self.tmp / "b.zip", self.tmp / "b").name, "ADV-Launcher")
-
-    def test_ruta_que_escapa(self):
-        make_zip(self.tmp / "c.zip", {"../fuera.txt": "x", updater.LAUNCHER_EXE: "x"})
-        with self.assertRaises(updater.UpdateError):
-            updater.extract(self.tmp / "c.zip", self.tmp / "c")
-        self.assertFalse((self.tmp / "fuera.txt").exists())
-
-    def test_sin_launcher_o_dañado(self):
-        make_zip(self.tmp / "d.zip", {"otro.txt": "x"})
-        with self.assertRaises(updater.UpdateError):
-            updater.extract(self.tmp / "d.zip", self.tmp / "d")
-        (self.tmp / "e.zip").write_bytes(b"no es zip")
-        with self.assertRaises(updater.UpdateError):
-            updater.extract(self.tmp / "e.zip", self.tmp / "e")
-
-
-class ScriptTest(unittest.TestCase):
-    def test_script(self):
-        t = updater.script_text(Path("C:/n"), Path("C:/Programas/ADV"), 4321, Path("C:/tmp/u"))
-        self.assertIn('PID eq 4321', t)
-        self.assertIn(updater.STUDIO_EXE, t)  # espera también a ADV Studio
-        self.assertIn(f'robocopy "{Path("C:/n")}" "{Path("C:/Programas/ADV")}" /E', t)  # en Windows las barras son \\
-        self.assertNotIn("/MIR", t)  # nunca borra lo que ya hay en la carpeta
-        self.assertLess(t.index("robocopy"), t.index("start"))
+class InstallTest(unittest.TestCase):
+    def test_instalador_silencioso_en_la_misma_carpeta(self):
+        c = updater.install_command(Path("s.exe"), Path("C:/Programas/ADV Studio"), Path("l.log"))
+        self.assertEqual(c[0], "s.exe")
+        self.assertIn("/SILENT", c)
+        self.assertIn(f"/DIR={Path('C:/Programas/ADV Studio')}", c)
 
     def test_en_desarrollo_no_hay_carpeta_de_instalacion(self):
         self.assertIsNone(updater.install_dir())

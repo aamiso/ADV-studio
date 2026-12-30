@@ -2,28 +2,28 @@
 
 Reglas de seguridad: solo se descarga desde los releases de este repositorio, por https, y el archivo debe coincidir con la
 huella SHA-256 que GitHub publica para cada archivo del release. Si algo no cuadra no se instala nada.
-La instalación la hace un script aparte (.cmd) cuando el launcher y ADV Studio ya se cerraron, porque Windows no deja
-sobrescribir un programa que está abierto."""
+La instalación la hace el propio instalador, en silencio, mientras el launcher se cierra."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import urllib.request
-import zipfile
 from pathlib import Path
 from typing import Callable
 
 REPO = "aamiso/ADV-studio"
-ASSET = "ADV-Launcher-windows.zip"
+ASSET = "ADV-Studio-Setup.exe"
 ALLOWED = f"https://github.com/{REPO}/releases/download/"
 LAUNCHER_EXE = "ADV-Launcher.exe"
 STUDIO_EXE = "ADV-Transmiter-Studio.exe"
 MAX_BYTES = 1_500_000_000  # tope de descarga: un archivo mucho más grande que el programa no es el programa
+LOG = Path(tempfile.gettempdir()) / "adv-actualizacion.log"  # lo que hizo el instalador, para revisar fallos
 
 
 class UpdateError(Exception):
@@ -80,48 +80,6 @@ def download(url: str, dest: Path, sha256: str, size: int, progress: Callable[[f
         raise UpdateError("El archivo descargado no coincide con la huella publicada. No se instaló nada.")
 
 
-def extract(zip_path: Path, dest: Path) -> Path:
-    """Descomprime en `dest` y devuelve la carpeta que contiene ADV-Launcher.exe (en la raíz o dentro de una sola carpeta)."""
-    dest = dest.resolve()
-    try:
-        with zipfile.ZipFile(zip_path) as z:
-            for n in z.namelist():
-                target = (dest / n).resolve()
-                if dest != target and dest not in target.parents:  # nombres con ../ escaparían de la carpeta
-                    raise UpdateError("El archivo de actualización trae rutas no permitidas.")
-            z.extractall(dest)
-    except zipfile.BadZipFile as ex:
-        raise UpdateError("El archivo de actualización está dañado.") from ex
-    for root in (dest, *[p for p in dest.iterdir() if p.is_dir()]):
-        if (root / LAUNCHER_EXE).is_file():
-            return root
-    raise UpdateError(f"El archivo de actualización no trae {LAUNCHER_EXE}.")
-
-
-def script_text(src: Path, dst: Path, pid: int, tmp: Path) -> str:
-    """Script de Windows: espera a que se cierren el launcher y ADV Studio, copia lo nuevo encima y vuelve a abrir el launcher.
-    robocopy /E copia sin borrar: nada que el usuario tenga dentro de la carpeta (por ejemplo log.txt) se pierde."""
-    return f"""@echo off
-setlocal
-:espera
-tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL
-if not errorlevel 1 (
-  timeout /t 1 /nobreak >NUL
-  goto espera
-)
-tasklist /FI "IMAGENAME eq {STUDIO_EXE}" 2>NUL | find /I "{STUDIO_EXE}" >NUL
-if not errorlevel 1 (
-  timeout /t 2 /nobreak >NUL
-  goto espera
-)
-robocopy "{src}" "{dst}" /E /R:10 /W:2 /NFL /NDL /NJH /NJS /NP >NUL
-if errorlevel 8 echo La actualizacion no pudo copiar todos los archivos. > "{dst}\\actualizacion_fallida.txt"
-start "" "{dst}\\{LAUNCHER_EXE}"
-cd /d "%TEMP%"
-rmdir /S /Q "{tmp}" >NUL 2>&1
-"""
-
-
 def install_dir(exe: Path | None = None) -> Path | None:
     """Carpeta donde está instalado el launcher si se puede escribir en ella (instalado, no en desarrollo)."""
     if not getattr(sys, "frozen", False):
@@ -130,25 +88,35 @@ def install_dir(exe: Path | None = None) -> Path | None:
     return d if (d / LAUNCHER_EXE).is_file() and os.access(d, os.W_OK) else None
 
 
-def start_install(src: Path, dst: Path, tmp: Path) -> None:
-    """Deja el script listo y lo lanza aparte. Después el launcher debe cerrarse."""
-    script = tmp / "actualizar.cmd"
-    script.write_text(script_text(src, dst, os.getpid(), tmp), encoding="utf-8")
-    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) \
-        | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    subprocess.Popen(["cmd", "/c", str(script)], creationflags=flags, close_fds=True, cwd=str(tmp))
+def install_command(setup: Path, dst: Path, log: Path) -> list[str]:
+    """El instalador en modo silencioso: espera los archivos ocupados, copia encima y vuelve a abrir el launcher."""
+    return [str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", f"/DIR={dst}", f"/LOG={log}"]
 
 
-def prepare(url: str, sha256: str, size: int, progress: Callable[[float], None] | None = None) -> tuple[Path, Path]:
-    """Descarga, comprueba y descomprime. Devuelve (carpeta con lo nuevo, carpeta temporal a borrar al final)."""
+def studio_running() -> bool:
+    """True si ADV Studio está abierto: actualizar lo cerraría a la fuerza, quizá en plena transmisión."""
+    if os.name != "nt":
+        return False
+    out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {STUDIO_EXE}", "/NH"], capture_output=True, text=True,
+                         errors="replace", creationflags=subprocess.CREATE_NO_WINDOW).stdout
+    return STUDIO_EXE.lower() in out.lower()
+
+
+def start_install(setup: Path, dst: Path) -> None:
+    """Lanza el instalador aparte. Después el launcher debe cerrarse."""
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}  # el launcher que se reabre arranca limpio
+    subprocess.Popen(install_command(setup, dst, LOG), env=env, close_fds=True, cwd=str(setup.parent))
+
+
+def prepare(url: str, sha256: str, size: int, progress: Callable[[float], None] | None = None) -> Path:
+    """Descarga el instalador y comprueba su huella. Devuelve su ruta."""
+    for old in Path(tempfile.gettempdir()).glob("adv-update-*"):  # instaladores de actualizaciones anteriores
+        shutil.rmtree(old, ignore_errors=True)
     tmp = Path(tempfile.mkdtemp(prefix="adv-update-"))
     try:
-        z = tmp / ASSET
-        download(url, z, sha256, size, progress)
-        src = extract(z, tmp / "nuevo")
-        z.unlink(missing_ok=True)
-        return src, tmp
+        setup = tmp / ASSET
+        download(url, setup, sha256, size, progress)
+        return setup
     except Exception:
-        import shutil
         shutil.rmtree(tmp, ignore_errors=True)
         raise

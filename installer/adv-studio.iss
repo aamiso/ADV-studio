@@ -38,3 +38,5 @@ Name: "{autodesktop}\ADV Studio"; Filename: "{app}\ADV-Launcher.exe"; Tasks: des
 
 [Run]
 Filename: "{app}\ADV-Launcher.exe"; Description: "Abrir ADV Studio"; Flags: nowait postinstall skipifsilent
+; Actualización desde el launcher (instalación silenciosa): se vuelve a abrir solo.
+Filename: "{app}\ADV-Launcher.exe"; Flags: nowait; Check: WizardSilent

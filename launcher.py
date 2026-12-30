@@ -322,7 +322,7 @@ def run() -> int:
     class Found(QObject):  # los hilos emiten; todo lo que se dibuja pasa en el hilo de la ventana
         got = Signal(str, str, str)  # etiqueta, enlace, archivo de actualización ("" si no hay)
         progress = Signal(float)
-        done = Signal(str, str, str)  # carpeta nueva, carpeta temporal, error
+        done = Signal(str, str)  # instalador descargado, error
 
         @Slot(str, str, str)
         def show_update(self, tag: str, url: str, asset: str) -> None:
@@ -341,15 +341,17 @@ def run() -> int:
         def show_progress(self, f: float) -> None:
             update.setText(f"Descargando la actualización... {int(f * 100)} %")
 
-        @Slot(str, str, str)
-        def finished(self, src: str, tmp: str, error: str) -> None:
+        @Slot(str, str)
+        def finished(self, setup: str, error: str) -> None:
+            if not error and updater.studio_running():
+                error = "cierra ADV Studio y vuelve a intentarlo."
             if error:
                 upd_btn.setEnabled(True)
                 update.setText(f"No se pudo actualizar: {error}")
                 return
             update.setText("Instalando... el launcher se reiniciará solo.")
             try:
-                updater.start_install(Path(src), updater.install_dir(), Path(tmp))
+                updater.start_install(Path(setup), updater.install_dir())
             except OSError as ex:
                 upd_btn.setEnabled(True)
                 update.setText(f"No se pudo iniciar la instalación: {ex}")
@@ -364,7 +366,7 @@ def run() -> int:
 
     def do_update() -> None:
         tag = str(upd_btn.property("tag"))
-        ok = QMessageBox.question(win, "ADV Launcher", f"Se descargará la versión {tag} (unos 150 MB) y el launcher se "
+        ok = QMessageBox.question(win, "ADV Launcher", f"Se descargará la versión {tag} (unos 100 MB) y el launcher se "
                                   "reiniciará.\n\nGuarda tu trabajo y cierra ADV Studio antes de seguir. ¿Actualizar ahora?")
         if ok != QMessageBox.Yes:
             return
@@ -374,10 +376,9 @@ def run() -> int:
 
         def work() -> None:
             try:
-                src, tmp = updater.prepare(url, sha, int(size), found.progress.emit)
-                found.done.emit(str(src), str(tmp), "")
+                found.done.emit(str(updater.prepare(url, sha, int(size), found.progress.emit)), "")
             except Exception as ex:  # noqa: BLE001  cualquier fallo se le muestra al usuario; no se instala nada
-                found.done.emit("", "", str(ex) or ex.__class__.__name__)
+                found.done.emit("", str(ex) or ex.__class__.__name__)
         threading.Thread(target=work, daemon=True).start()
     upd_btn.clicked.connect(do_update)
 

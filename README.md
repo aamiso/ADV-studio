@@ -28,7 +28,7 @@ Cada versión publicada en **Releases** trae dos archivos:
 
 - **ADV-Studio-Setup.exe**: el instalador. Se instala solo para tu usuario (no pide administrador) y crea los accesos
   directos. Abre siempre **ADV Studio** desde el acceso directo (es el launcher).
-- **ADV-Launcher-windows.zip**: lo usa el launcher para actualizarse. No hace falta bajarlo a mano.
+- **ADV-Launcher-windows.zip**: el programa sin instalar. La actualización del launcher usa `ADV-Studio-Setup.exe`.
 
 Cuando hay una versión nueva, el launcher avisa y muestra **Actualizar ahora**: descarga el archivo, comprueba que es el
 correcto y se reinicia solo. Cierra ADV Studio antes de actualizar.

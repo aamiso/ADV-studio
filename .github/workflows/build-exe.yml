@@ -80,6 +80,17 @@ jobs:
           iscc installer\adv-studio.iss
           if (-not (Test-Path dist/ADV-Studio-Setup.exe)) { throw "No se creó ADV-Studio-Setup.exe" }
 
+      - name: Probar la actualización silenciosa (instala, reinstala encima y debe reabrir el launcher)
+        run: |
+          $dir = "$env:RUNNER_TEMP\ADV prueba"
+          foreach ($i in 1, 2) {
+            python -c "import sys, subprocess, updater; from pathlib import Path; updater.start_install(Path('dist/ADV-Studio-Setup.exe').resolve(), Path(sys.argv[1]))" $dir
+            $p = $null
+            foreach ($s in 1..180) { Start-Sleep 1; $p = Get-Process ADV-Launcher -ErrorAction SilentlyContinue; if ($p) { break } }
+            if (-not $p) { Get-Content "$env:TEMP\adv-actualizacion.log" -Tail 60; throw "El launcher no se volvió a abrir (vuelta $i)" }
+            if ($i -eq 2) { Stop-Process -Name ADV-Launcher -Force }  # en la vuelta 2 se instala con el launcher abierto
+          }
+
       - name: Subir el instalador para descargarlo
         uses: actions/upload-artifact@v4
         with:
