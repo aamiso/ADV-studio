@@ -1,9 +1,12 @@
 name: Publicar release (instalador y actualización)
 
-# Se ejecuta solo cuando publicas un release en GitHub (Releases > Draft a new release > Publish release).
+# Se ejecuta al subir a main un número nuevo en version.py (crea el release solo), o al publicar un release a mano.
 # Arma el programa, crea ADV-Studio-Setup.exe (instalador) y ADV-Launcher-windows.zip (lo que descarga el launcher
-# para actualizarse) y los agrega a ese mismo release. Tarda unos 10 a 20 minutos.
+# para actualizarse) y los agrega a ese release. Tarda unos 10 a 20 minutos.
 on:
+  push:
+    branches: [main]
+    paths: [version.py]
   release:
     types: [published]
 
@@ -17,7 +20,7 @@ jobs:
       - name: Descargar el código de la etiqueta del release
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.release.tag_name || github.sha }}
 
       - name: Instalar Python
         uses: actions/setup-python@v5
@@ -28,6 +31,8 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.event.release.tag_name }}"
+          if (-not $tag) { $tag = "v" + [regex]::Match((Get-Content version.py -Raw), 'VERSION = "([^"]+)"').Groups[1].Value }
+          "ADV_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $ver = $tag.TrimStart('v','V')
           if ($ver -notmatch '^\d+(\.\d+)*$') { throw "La etiqueta '$tag' no es una versión como v1.2.0" }
           Set-Content -Path version.py -Value "VERSION = `"$ver`"" -Encoding utf8
@@ -74,7 +79,13 @@ jobs:
           iscc installer\adv-studio.iss
           if (-not (Test-Path dist/ADV-Studio-Setup.exe)) { throw "No se creó ADV-Studio-Setup.exe" }
 
-      - name: Agregar los archivos al release
+      # El release se crea al final, ya con sus archivos: así el launcher nunca ve uno vacío.
+      - name: Publicar los archivos en el release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/ADV-Studio-Setup.exe dist/ADV-Launcher-windows.zip --clobber
+        run: |
+          $files = "dist/ADV-Studio-Setup.exe", "dist/ADV-Launcher-windows.zip"
+          if ("${{ github.event_name }}" -eq "release") { gh release upload $env:ADV_TAG $files --clobber }
+          else { gh release create $env:ADV_TAG $files --target "${{ github.sha }}" --title $env:ADV_TAG --generate-notes }
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo publicar el release $env:ADV_TAG" }

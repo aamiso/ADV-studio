@@ -1,2 +1,2 @@
-"""Versión del programa. El flujo de release la reescribe con la etiqueta del release (v1.2.0 pasa a 1.2.0)."""
-VERSION = "1.0.0"
+"""Versión del programa. Subir a main un número nuevo publica el release v<número>."""
+VERSION = "1.0.1"
