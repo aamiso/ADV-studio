@@ -90,7 +90,8 @@ def install_dir(exe: Path | None = None) -> Path | None:
 
 def install_command(setup: Path, dst: Path, log: Path) -> list[str]:
     """El instalador en modo silencioso: espera los archivos ocupados, copia encima y vuelve a abrir el launcher."""
-    return [str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", f"/DIR={dst}", f"/LOG={log}"]
+    return [str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS",
+            f"/DIR={dst}", f"/LOG={log}"]
 
 
 def studio_running() -> bool:
