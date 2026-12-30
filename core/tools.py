@@ -7,6 +7,7 @@ transiciones y se dibuja encima de Program, sin tocar las escenas.
 from __future__ import annotations
 
 import logging
+import tempfile
 import time
 from pathlib import Path
 
@@ -54,6 +55,9 @@ class ToolsMixin:
         self._sub_t0: float | None = None     # momento en que arrancó (None = detenido)
         self._sub_off = 0.0                   # segundos ya reproducidos antes de pausar
         self._sub_last: str | None = None
+        self._verse = ""                      # último versículo mostrado, para cambiar de estilo en vivo
+        self._verse_n = 0
+        self._verse_card = False               # el canal de la Biblia quedó a pantalla completa (imagen)
         self.text_style: dict = {}            # {"subs": {"size":..,"face":..,"bk_opacity":..}} lo llena main desde la config
         self._style_sent: dict = {}
         self._credits_used: set[int] = set()  # canales cuya fuente de texto quedó con el cuadro grande
@@ -81,7 +85,14 @@ class ToolsMixin:
         if not text.strip():
             self.hide_text(tool)
             return
+        if tool == "bible":
+            self._verse = text
+            if self._show_card(ch, text):
+                return
         inp = self._text_input(tool)
+        if tool == "bible" and self._verse_card:  # volver de la imagen: recuperar posición y tamaño del texto
+            self._verse_card = False
+            self.apply_text_style(tool)
         if tool == "bible" and credits.wants_credits(text):
             self._show_credits(ch, inp, text)
             return
@@ -90,6 +101,49 @@ class ToolsMixin:
         self._credits_used.discard(ch)
         if not self.overlay_on(ch):
             self.toggle_overlay(ch)
+
+    # -- versículo como imagen (verse_card) --------------------------------------
+    def verse_look(self) -> str:
+        import verse_card
+
+        look = (self.text_style.get("bible") or {}).get("look")
+        return look if look in verse_card.LOOKS else verse_card.DEFAULT
+
+    def set_verse_look(self, look: str) -> None:
+        self.text_style.setdefault("bible", {})["look"] = look
+        if self._verse and self.text_visible("bible"):
+            self.show_text("bible", self._verse)
+
+    def _show_card(self, ch: int, text: str) -> bool:
+        """False = usar la caja de texto: estilo clásico o pasaje tan largo que necesita desplazarse."""
+        look = self.verse_look()
+        if look == "clasico":
+            return False
+        import verse_card
+
+        img = verse_card.render(text, look, self.W, self.H)
+        if img is None:
+            return False
+        self._verse_n ^= 1  # dos archivos alternos: con la misma ruta libobs no vuelve a leer la imagen
+        path = Path(tempfile.gettempdir()) / f"adv-versiculo-{self._verse_n}.png"
+        if not img.save(str(path)):
+            log.error("No se pudo guardar la imagen del versículo en %s", path)
+            return False
+        self._end_credits(ch)
+        name = TOOL_INPUT_NAMES[5]
+        inp = next((i for i in self.inputs if i.name == name and i.type_key == "image"), None)
+        if inp is None:
+            inp = self.add_input("image", name, {"file": str(path)})
+        else:
+            inp.source.update({"file": str(path)})
+        _n, _c, _pos, _size, key, ms = TEXT_TOOLS["bible"]
+        self.set_overlay_options(ch, pos="full", key=key, ms=ms)
+        if self.overlay_input(ch) is not inp:
+            self.set_overlay(ch, inp)
+        self._verse_card = True
+        if not self.overlay_on(ch):
+            self.toggle_overlay(ch)
+        return True
 
     # -- pasajes largos: bajan solos como créditos ----------------------------------------
     def _show_credits(self, ch: int, inp, text: str) -> None:
@@ -158,6 +212,8 @@ class ToolsMixin:
         """Aplica ya la tipografía, la posición y el fondo guardados en text_style (para que se vea al cambiar)."""
         name, ch, pos, size, key, ms = TEXT_TOOLS[tool]
         st = self.text_style.get(tool) or {}
+        if tool == "bible" and self._verse_card:
+            return  # hay una imagen al aire: estos ajustes son del estilo Clásico y no deben taparla
         inp = self._text_input(tool)
         self.set_overlay_options(ch, pos=st.get("pos", pos), size=st.get("size_pct", size),
                                  **({"x": st["x"], "y": st["y"]} if "x" in st and "y" in st else {}))

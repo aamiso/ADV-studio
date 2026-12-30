@@ -135,6 +135,10 @@ class StylePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.addWidget(self.cv)
+        if tool == "bible":
+            note = QLabel("Estos ajustes son del estilo Clásico (y de los pasajes muy largos, que se desplazan solos).")
+            note.setWordWrap(True)
+            lay.addWidget(note)
         self.font = QFontComboBox()
         self.font.setCurrentFont(QFont(self.cv.face))
         self.font.currentFontChanged.connect(lambda f: self._set("face", f.family()))
@@ -211,11 +215,17 @@ class StylePage(QWidget):
         self.guard(lambda: self.e.apply_text_style(self.tool))
 
     def test(self) -> None:
+        if self.tool == "bible":  # la prueba enseña lo que se edita aquí
+            self.panel.voice_tab.look.setCurrentIndex(self.panel.voice_tab.look.findData("clasico"))
+            self.panel.voice_tab.set_look()
         self.e.apply_text_style(self.tool)
         self.e.show_text(self.tool, SAMPLE.get(self.tool, "Texto"))
 
     def reset(self) -> None:
+        look = self.cfg.get("look")
         self.cfg.clear()
+        if look:
+            self.cfg["look"] = look
         self.panel.host.save()
         self.panel.voice_tab.rebuild_style_pages()
         self.e.apply_text_style(self.tool)

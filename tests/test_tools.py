@@ -178,6 +178,7 @@ class FakeEngine(Engine):
 class EngineTools(unittest.TestCase):
     def test_long_passage_uses_credits_and_short_one_resets(self):
         e = FakeEngine({})
+        e.text_style = {"bible": {"look": "clasico"}}
         placed = []
         e._credits_place = lambda ch, off: placed.append((ch, off))
         e._credits_reset = lambda ch: placed.append(("reset", ch))
@@ -198,6 +199,7 @@ class EngineTools(unittest.TestCase):
 
     def test_text_overlay_lifecycle(self):
         e = FakeEngine({})
+        e.text_style = {"bible": {"look": "clasico"}}
         e.show_text("bible", "Juan 3:16")
         name, ch, *_ = tools_mod.TEXT_TOOLS["bible"]
         self.assertTrue(e.overlay_on(ch))
@@ -209,6 +211,22 @@ class EngineTools(unittest.TestCase):
         self.assertEqual(len([i for i in e.inputs if i.name == name]), 1)
         e.show_text("bible", "   ")                            # texto vacío = ocultar
         self.assertFalse(e.overlay_on(ch))
+
+    def test_versiculo_como_imagen_y_cambio_de_estilo_en_vivo(self):
+        from PySide6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])
+        e = FakeEngine({})
+        e.W, e.H = 1280, 720
+        ch = tools_mod.TEXT_TOOLS["bible"][1]
+        e.show_text("bible", "Jehová es mi pastor\nSalmos 23:1")
+        self.assertEqual(e.overlays[ch].name, "Biblia (imagen)")
+        self.assertEqual(e.overlay_settings[ch]["pos"], "full")
+        e.set_verse_look("completa")                           # al aire: cambia sin apagarse
+        self.assertTrue(e.overlay_on(ch))
+        e.set_verse_look("clasico")
+        self.assertEqual(e.overlays[ch].name, "Biblia (texto)")
+        self.assertEqual(e.overlay_settings[ch]["pos"], "b")   # recupera la posición del texto
+        self.assertTrue(e.overlay_on(ch))
 
     def test_subtitles_follow_the_clock(self):
         e = FakeEngine({})

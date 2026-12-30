@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QTabWidget, QFileD
 
 import config
 import fluent_ui
+import verse_card
 import glass
 from core import speech
 from core.voice import VoiceSession
@@ -254,6 +255,14 @@ class VoiceTab(QScrollArea):
         hl.addLayout(_row(self.go, _btn("Configuración", self.open_settings)))
         lay.addWidget(head)
 
+        lay.addWidget(_title("ESTILO DEL VERSÍCULO"))
+        self.look = QComboBox()
+        for key, name in verse_card.LOOKS.items():
+            self.look.addItem(name, key)
+        self.look.setCurrentIndex(self.look.findData(panel.e.verse_look()))
+        self.look.activated.connect(lambda *_: self.set_look())
+        lay.addWidget(self.look)
+
         # 2. en este momento
         lay.addWidget(_title("RECONOCIENDO AHORA"))
         live, ll = _card("live")
@@ -406,6 +415,10 @@ class VoiceTab(QScrollArea):
         self.c.session.detect = on
 
     # -- acciones ---------------------------------------------------------------------
+    def set_look(self) -> None:
+        self.panel.guard(lambda: self.panel.e.set_verse_look(self.look.currentData()))
+        self.panel.host.save()
+
     def toggle(self) -> None:
         if self.c.session.listening:
             self.c.stop()
