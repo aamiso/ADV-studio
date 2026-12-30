@@ -538,9 +538,13 @@ class MainWindow(QMainWindow):
         central.installEventFilter(self)  # el borde de 5 px de la ventana sirve para cambiar su tamaño
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(5, 5, 5, 5)
+        root.setContentsMargins(0, 5, 0, 5)  # a los lados lo pone cada parte, para que las solapas toquen el borde
         root.setSpacing(0)
-        root.addWidget(self._top_bar())
+        top_bar = self._top_bar()
+        sides = QHBoxLayout()
+        sides.setContentsMargins(5, 0, 5, 0)
+        sides.addWidget(top_bar)
+        root.addLayout(sides)
         line = QFrame()  # única línea larga: separa la barra superior del resto
         line.setFixedHeight(1)
         line.setStyleSheet("background: rgba(255,255,255,95); border: none;")
@@ -549,7 +553,7 @@ class MainWindow(QMainWindow):
         bl = QHBoxLayout(body)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(0)
-        self.screens = screens.SlideStack()  # la principal y, a los lados, las demás pantallas
+        self.screens = screens.SlideStack(inset=5)  # la principal y, a los lados, las demás pantallas
         self.screens.add_page("Principal", body)
         self.audio_screen = screens.AudioScreen(self)
         self.screens.add_page("Audio", self.audio_screen)
@@ -1550,9 +1554,9 @@ class MainWindow(QMainWindow):
             for line in self.engine.audio_report():
                 log.info(line)
         scr = getattr(self, "screens", None)
-        if scr is not None and (scr.cur == 1 or scr.sliding) and self.isVisible() and not self.isMinimized():
+        if scr is not None and scr.cur == 1 and not scr.sliding and self.isVisible() and not self.isMinimized():
             self.audio_screen.update_levels()
-        main_seen = scr is None or scr.cur == 0 or scr.sliding  # la principal solo se dibuja si se ve
+        main_seen = scr is None or (scr.cur == 0 and not scr.sliding)  # mientras desliza no se repinta nada más
         if self.isVisible() and not self.isMinimized() and main_seen:  # con la ventana minimizada nadie ve las barras: se ahorra el dibujo
             for tile in self.tiles.values():
                 tile.update_level()

@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPoint, QPropertyAnimation, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QProgressBar, QScrollArea,
                                QPushButton, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -19,8 +19,8 @@ from audio import BUS_NAMES, FLOOR_DB
 from core import audiofx
 from widgets import MasterStrip
 
-SLIDE_MS = 300
-TAB_W, TAB_H = 18, 150
+SLIDE_MS = 360
+TAB_W, TAB_H = 22, 132
 
 
 class ScaleMeter(QWidget):
@@ -33,7 +33,7 @@ class ScaleMeter(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.db, self.peak, self.peak_t, self.clip_until = -100.0, -100.0, 0.0, 0.0
-        self.setFixedWidth(68)
+        self.setFixedWidth(36)
         self.setMinimumHeight(120)
         self.setToolTip("Clic para apagar la luz roja")
 
@@ -64,7 +64,7 @@ class ScaleMeter(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         top, h = self.CLIP_BOX + 4.0, self.height() - self.CLIP_BOX - 8.0
-        bar = QRectF(self.width() - 36, top, 32, h)
+        bar = QRectF(self.width() - 12, top, 10, h)  # delgado, como en la app X Air
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 77, 94) if self.clipping() else QColor(255, 255, 255, 30))
         p.drawRoundedRect(QRectF(bar.x(), 0, bar.width(), self.CLIP_BOX), 2, 2)  # luz de saturación
@@ -109,23 +109,56 @@ class EdgeTab(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         hot = self.underMouse()
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 46 if hot else 22))
-        # redondeada solo por el lado que mira al centro; el otro queda contra el borde de la ventana
-        r = self.rect().adjusted(-8, 0, 0, 0) if self.side == "right" else self.rect().adjusted(0, 0, 8, 0)
-        p.drawRoundedRect(r, 8, 8)
-        cx, cy = self.width() / 2, self.height() / 2
+        w, h, r = float(self.width()), float(self.height()), 12.0
+        if self.side == "right":  # se dibuja la solapa izquierda y para la derecha se refleja
+            p.translate(w, 0)
+            p.scale(-1, 1)
+        shape = QPainterPath(QPointF(0, 0))  # pegada al borde, redonda solo hacia el centro
+        shape.lineTo(w - r, 0)
+        shape.quadTo(w, 0, w, r)
+        shape.lineTo(w, h - r)
+        shape.quadTo(w, h, w - r, h)
+        shape.lineTo(0, h)
+        p.setPen(QPen(QColor(255, 255, 255, 110 if hot else 60), 1))
+        p.setBrush(QColor("#3a3a44" if hot else "#26262d"))  # sólida: lo de atrás no se transparenta
+        p.drawPath(shape)
+        p.resetTransform()
         d = 1 if self.side == "right" else -1  # la flecha apunta hacia donde se va a deslizar
-        p.setPen(QPen(QColor(236, 238, 244, 230 if hot else 170), 1.6, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(int(cx - 2 * d), int(cy - 62), int(cx + 2 * d), int(cy - 57))
-        p.drawLine(int(cx + 2 * d), int(cy - 57), int(cx - 2 * d), int(cy - 52))
+        cx = w / 2
+        ink = QColor(255, 255, 255, 255 if hot else 200)
+        p.setPen(QPen(ink, 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline([QPointF(cx - 2.5 * d, 12), QPointF(cx + 2.5 * d, 18), QPointF(cx - 2.5 * d, 24)])
         f = QFont(self.font())
-        f.setPixelSize(10)
+        f.setPixelSize(11)
         f.setBold(True)
         p.setFont(f)
-        p.translate(cx, cy + 12)
+        p.translate(cx, (h + 26) / 2)
         p.rotate(90 if self.side == "right" else -90)
-        p.drawText(-42, -7, 84, 14, Qt.AlignCenter, self.name.upper())
+        p.drawText(QRectF(-(h - 34) / 2, -w / 2, h - 34, w), Qt.AlignCenter, self.name.upper())
+
+
+class _Slide(QWidget):
+    """La animación: solo pinta dos fotos ya hechas. Es lo más barato que puede hacer Qt en cada cuadro."""
+
+    def __init__(self, parent: QWidget, old: QPixmap, new: QPixmap, d: int) -> None:
+        super().__init__(parent)
+        self.old, self.new, self.d, self.x = old, new, d, 0.0
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.bg = _background(parent)
+        self.setGeometry(0, 0, parent.width(), parent.height())
+
+    def move_to(self, t: float) -> None:
+        self.x = t
+        self.update()
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self.bg)  # el fondo queda quieto
+        shift = round(self.x * self.width()) * self.d
+        p.drawPixmap(self.inset - shift, 0, self.old)
+        p.drawPixmap(self.inset - shift + self.d * self.width(), 0, self.new)
+
+    inset = 0
 
 
 class SlideStack(QWidget):
@@ -133,12 +166,14 @@ class SlideStack(QWidget):
 
     changed = Signal(int)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, inset: int = 0) -> None:
         super().__init__(parent)
+        self.inset = inset  # las pantallas dejan este margen a los lados; las solapas van hasta el borde
+        self.setMouseTracking(True)  # para que el borde siga sirviendo para cambiar el tamaño de la ventana
         self.pages: list[QWidget] = []
         self.names: list[str] = []
         self.cur = 0
-        self._group: QParallelAnimationGroup | None = None
+        self._group: QVariantAnimation | None = None
         self.left, self.right = EdgeTab("left", self), EdgeTab("right", self)
         self.left.clicked.connect(lambda: self.go(self.cur - 1))
         self.right.clicked.connect(lambda: self.go(self.cur + 1))
@@ -149,8 +184,11 @@ class SlideStack(QWidget):
         self.pages.append(page)
         self.names.append(name)
         page.setVisible(len(self.pages) == 1)
-        page.setGeometry(0, 0, self.width(), self.height())
+        page.setGeometry(self._page_rect())
         self._tabs()
+
+    def _page_rect(self) -> QRect:
+        return QRect(self.inset, 0, self.width() - 2 * self.inset, self.height())
 
     @property
     def sliding(self) -> bool:
@@ -173,42 +211,73 @@ class SlideStack(QWidget):
     def resizeEvent(self, ev) -> None:
         if not self.sliding:
             for i, p in enumerate(self.pages):
-                p.setGeometry(0, 0, self.width(), self.height())
+                p.setGeometry(self._page_rect())
         self._place_tabs()
 
     def go(self, i: int, animate: bool = True) -> None:
         if self.sliding or i == self.cur or not 0 <= i < len(self.pages):
             return
         old, new = self.pages[self.cur], self.pages[i]
-        w, h = self.width(), self.height()
         d = 1 if i > self.cur else -1
         self.cur = i
-        new.setGeometry(d * w, 0, w, h)
-        new.show()
+        new.setGeometry(self._page_rect())
+        self.changed.emit(i)  # antes de deslizar: la pantalla entra ya armada, no se llena al llegar
+        slide: list[_Slide] = []
 
         def done() -> None:
             old.hide()
-            old.move(0, 0)
-            new.move(0, 0)
+            new.setGeometry(self._page_rect())
+            new.show()
+            for s in slide:
+                s.hide()
+                s.deleteLater()
             self._group = None
             self._tabs()
-            self.changed.emit(i)
 
         if not animate:
-            new.move(0, 0)
             done()
             return
-        g = QParallelAnimationGroup(self)
-        for pg, end in ((old, -d * w), (new, 0)):
-            a = QPropertyAnimation(pg, b"pos", g)
-            a.setDuration(SLIDE_MS)
-            a.setEasingCurve(QEasingCurve.OutCubic)
-            a.setStartValue(pg.pos())
-            a.setEndValue(QPoint(end, 0))
-        g.finished.connect(done)
-        self._group = g
+        # Se deslizan dos fotos, no las pantallas: mover los widgets reales (y las ventanas de video) va a tirones.
+        view = _Slide(self, _snapshot(old), _snapshot(new), d)
+        view.inset = self.inset
+        slide.append(view)
+        view.show()
+        old.hide()
+        new.hide()
+        a = QVariantAnimation(self)
+        a.setDuration(SLIDE_MS)
+        a.setEasingCurve(QEasingCurve.InOutCubic)
+        a.setStartValue(0.0)
+        a.setEndValue(1.0)
+        a.valueChanged.connect(view.move_to)
+        a.finished.connect(done)
+        self._group = a
         self._tabs()
-        g.start()
+        a.start()
+
+
+def _background(stack: QWidget) -> QPixmap:
+    """El fondo de la ventana que queda detrás de las pantallas, pintado una sola vez."""
+    ratio = stack.devicePixelRatioF()
+    pm = QPixmap(stack.size() * ratio)
+    pm.setDevicePixelRatio(ratio)
+    pm.fill(QColor("#0c0c10"))
+    back = stack.parentWidget()
+    while back is not None and not isinstance(back, glass.Backdrop):
+        back = back.parentWidget()
+    if back is not None:
+        back.render(pm, QPoint(), QRegion(QRect(stack.mapTo(back, QPoint()), stack.size())), QWidget.RenderFlag(0))
+    return pm
+
+
+def _snapshot(page: QWidget) -> QPixmap:
+    """La pantalla dibujada sobre transparente, para que el fondo de la ventana se siga viendo al deslizar."""
+    ratio = page.devicePixelRatioF()
+    pm = QPixmap(page.size() * ratio)
+    pm.setDevicePixelRatio(ratio)
+    pm.fill(Qt.transparent)
+    page.render(pm, QPoint(), QRegion(), QWidget.DrawChildren)
+    return pm
 
 
 def vol_db(v: float) -> str:
