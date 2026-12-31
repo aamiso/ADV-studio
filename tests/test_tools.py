@@ -176,40 +176,37 @@ class FakeEngine(Engine):
 
 
 class EngineTools(unittest.TestCase):
-    def test_long_passage_uses_credits_and_short_one_resets(self):
+    def test_pasaje_largo_pasa_por_paginas_y_se_queda_en_la_ultima(self):
+        from PySide6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])
         e = FakeEngine({})
-        e.text_style = {"bible": {"look": "clasico"}}
-        placed = []
-        e._credits_place = lambda ch, off: placed.append((ch, off))
-        e._credits_reset = lambda ch: placed.append(("reset", ch))
-        long = " ".join(f"palabra{i}" for i in range(150)) + "\nGénesis 1:1-31"
-        e.show_text("bible", long)
-        self.assertIn(5, e._credits)
-        self.assertTrue(e.overlay_on(5))
-        self.assertEqual(placed[0], (5, 0.0))
-        import time
-        e._credits[5]["t0"] -= 60                      # pasó un minuto: ya bajó
-        e.poll_credits()
-        self.assertGreater(placed[-1][1], 0)
-        e.show_text("bible", "Jehová es mi pastor\nSalmos 23:1")  # uno corto: vuelve al cuadro normal
-        self.assertNotIn(5, e._credits)
-        self.assertEqual(placed[-1], ("reset", 5))
-        self.assertEqual(e.inputs[0].source.calls[-1]["extents_cy"], 260)
+        e.W, e.H = 1280, 720
+        ch = tools_mod.TEXT_TOOLS["bible"][1]
+        e.show_text("bible", " ".join(f"palabra{i}" for i in range(400)) + "\nSalmos 119:1-40")
+        total = len(e._pages["pages"])
+        self.assertGreater(total, 1)
+        self.assertTrue(e._pages["pages"][-1].endswith(f"({total}/{total})"))
+        for _ in range(total + 2):
+            e._pages["next"] = 0
+            e.poll_credits()
+        self.assertEqual(e._pages["i"], total - 1)
+        self.assertTrue(e.overlay_on(ch))
+        e.show_text("bible", "Jehová es mi pastor\nSalmos 23:1")
+        self.assertIsNone(e._pages)
 
 
     def test_text_overlay_lifecycle(self):
         e = FakeEngine({})
-        e.text_style = {"bible": {"look": "clasico"}}
-        e.show_text("bible", "Juan 3:16")
-        name, ch, *_ = tools_mod.TEXT_TOOLS["bible"]
+        e.show_text("subs", "Juan 3:16")
+        name, ch, *_ = tools_mod.TEXT_TOOLS["subs"]
         self.assertTrue(e.overlay_on(ch))
         self.assertEqual(e.overlays[ch].name, name)
         self.assertEqual(e.overlays[ch].source.calls[-1], {"text": "Juan 3:16"})
         self.assertEqual(e.overlay_settings[ch]["pos"], "b")
-        e.show_text("bible", "Juan 3:17")                      # cambiar el texto no apaga ni duplica
+        e.show_text("subs", "Juan 3:17")                      # cambiar el texto no apaga ni duplica
         self.assertTrue(e.overlay_on(ch))
         self.assertEqual(len([i for i in e.inputs if i.name == name]), 1)
-        e.show_text("bible", "   ")                            # texto vacío = ocultar
+        e.show_text("subs", "   ")                            # texto vacío = ocultar
         self.assertFalse(e.overlay_on(ch))
 
     def test_versiculo_como_imagen_y_cambio_de_estilo_en_vivo(self):
@@ -223,9 +220,8 @@ class EngineTools(unittest.TestCase):
         self.assertEqual(e.overlay_settings[ch]["pos"], "full")
         e.set_verse_look("completa")                           # al aire: cambia sin apagarse
         self.assertTrue(e.overlay_on(ch))
-        e.set_verse_look("clasico")
-        self.assertEqual(e.overlays[ch].name, "Biblia (texto)")
-        self.assertEqual(e.overlay_settings[ch]["pos"], "b")   # recupera la posición del texto
+        e.text_style["bible"]["looks"] = {"completa": {"size": 40, "text": "#ff0000"}}
+        e.apply_text_style("bible")                            # cambiar colores redibuja sin apagar
         self.assertTrue(e.overlay_on(ch))
 
     def test_subtitles_follow_the_clock(self):

@@ -1,4 +1,4 @@
-"""Página de ajustes de texto (Biblia o Títulos): editor visual de posición y tamaño, fuente, colores y fondo."""
+"""Páginas de ajustes de texto: los diseños de versículo (Biblia) y el editor visual de los títulos."""
 
 from __future__ import annotations
 
@@ -6,15 +6,16 @@ import logging
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QColorDialog, QFileDialog, QFontComboBox, QHBoxLayout, QLabel, QPushButton, QSlider,
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QFileDialog, QFontComboBox, QHBoxLayout, QLabel, QPushButton, QSlider,
                                QSpinBox, QVBoxLayout, QWidget)
 
+import verse_card
 from core.layers import overlay_rect
 from core.tools import TEXT_TOOLS
 
 log = logging.getLogger("adv.ui")
 SRC_W, SRC_H = 1600, 260  # cuadro de texto de libobs (ver core.tools._STYLE)
-SAMPLE = {"bible": "Porque de tal manera amó Dios al mundo...\nJuan 3:16", "title": "Nombre Apellido\nCargo"}
+SAMPLE = {"bible": "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito.\nJuan 3:16", "title": "Nombre Apellido\nCargo"}
 
 
 class PosCanvas(QWidget):
@@ -135,10 +136,6 @@ class StylePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.addWidget(self.cv)
-        if tool == "bible":
-            note = QLabel("Estos ajustes son del estilo Clásico (y de los pasajes muy largos, que se desplazan solos).")
-            note.setWordWrap(True)
-            lay.addWidget(note)
         self.font = QFontComboBox()
         self.font.setCurrentFont(QFont(self.cv.face))
         self.font.currentFontChanged.connect(lambda f: self._set("face", f.family()))
@@ -215,17 +212,11 @@ class StylePage(QWidget):
         self.guard(lambda: self.e.apply_text_style(self.tool))
 
     def test(self) -> None:
-        if self.tool == "bible":  # la prueba enseña lo que se edita aquí
-            self.panel.voice_tab.look.setCurrentIndex(self.panel.voice_tab.look.findData("clasico"))
-            self.panel.voice_tab.set_look()
         self.e.apply_text_style(self.tool)
         self.e.show_text(self.tool, SAMPLE.get(self.tool, "Texto"))
 
     def reset(self) -> None:
-        look = self.cfg.get("look")
         self.cfg.clear()
-        if look:
-            self.cfg["look"] = look
         self.panel.host.save()
         self.panel.voice_tab.rebuild_style_pages()
         self.e.apply_text_style(self.tool)
@@ -249,4 +240,117 @@ class StylePage(QWidget):
     def clear_plate(self) -> None:
         self.cfg.pop("plate", None)
         self._plate_ui()
+        self.apply()
+
+
+class BibleStylePage(QWidget):
+    """Elegir el diseño del versículo y cambiar su letra y sus colores, con la vista previa real."""
+
+    def __init__(self, panel) -> None:
+        super().__init__()
+        self.panel, self.e = panel, panel.e
+        self.cfg = panel.host.cfg.setdefault("text_style", {}).setdefault("bible", {})
+        self.e.text_style = panel.host.cfg["text_style"]
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(200)
+        self._timer.timeout.connect(self.apply)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 10, 10, 10)
+        self.design = QComboBox()
+        for key, name in verse_card.LOOKS.items():
+            self.design.addItem(name, key)
+        self.design.setCurrentIndex(self.design.findData(self.e.verse_look()))
+        self.design.activated.connect(lambda *_: self._choose())
+        lay.addWidget(QLabel("Diseño"))
+        lay.addWidget(self.design)
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.preview)
+        self.font = QFontComboBox()
+        self.font.currentFontChanged.connect(lambda f: self._set("face", f.family()))
+        self.fsize = QSpinBox()
+        self.fsize.setRange(20, 140)
+        self.fsize.valueChanged.connect(lambda v: self._set("size", v))
+        self.colors = {}
+        self.op = QSlider(Qt.Horizontal)
+        self.op.setRange(0, 100)
+        self.op.valueChanged.connect(lambda v: self._set("opacity", v))
+        rows = [("Fuente", self.font), ("Tamaño del texto", self.fsize)]
+        for key, label in (("text", "Color del texto"), ("box", "Color del fondo"), ("accent", "Color de la cita")):
+            b = QPushButton()
+            b.clicked.connect(lambda *_, k=key: self._pick(k))
+            self.colors[key] = b
+            rows.append((label, b))
+        rows.append(("Opacidad del fondo", self.op))
+        for label, w in rows:
+            lay.addWidget(QLabel(label))
+            lay.addWidget(w)
+        row = QHBoxLayout()
+        for t, f in (("Mostrar prueba", lambda: self.e.show_text("bible", SAMPLE["bible"])),
+                     ("Ocultar", lambda: self.e.hide_text("bible")), ("Restablecer", self.reset)):
+            b = QPushButton(t)
+            b.setObjectName("small")
+            b.clicked.connect(lambda *_, f=f: self.guard(f))
+            row.addWidget(b)
+        lay.addLayout(row)
+        lay.addStretch(1)
+        self._load()
+
+    guard = StylePage.guard
+
+    def _look(self) -> str:
+        return self.design.currentData()
+
+    def _style(self) -> dict:
+        return verse_card.style_for(self._look(), (self.cfg.get("looks") or {}).get(self._look()))
+
+    def _load(self) -> None:
+        st = self._style()
+        for w in (self.font, self.fsize, self.op):
+            w.blockSignals(True)
+        self.font.setCurrentFont(QFont(st["face"]))
+        self.fsize.setValue(int(st["size"]))
+        self.op.setValue(int(st["opacity"]))
+        for w in (self.font, self.fsize, self.op):
+            w.blockSignals(False)
+        for key, b in self.colors.items():
+            _swatch(b, QColor(st[key]))
+        self._paint()
+
+    def _paint(self) -> None:
+        img = verse_card.render(SAMPLE["bible"], self._look(), 1920, 1080, self._style())
+        pm = QPixmap(384, 216)
+        pm.fill(QColor("#3a3f4a"))  # hace de video de fondo, para notar la transparencia
+        if img is not None:
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawImage(pm.rect(), img)
+            p.end()
+        self.preview.setPixmap(pm)
+
+    def _choose(self) -> None:
+        tab = self.panel.voice_tab  # el diseño elegido aquí es el que sale al aire
+        tab.look.setCurrentIndex(tab.look.findData(self._look()))
+        self.guard(tab.set_look)
+        self._load()
+
+    def _set(self, key: str, value) -> None:
+        self.cfg.setdefault("looks", {}).setdefault(self._look(), {})[key] = value
+        self._paint()
+        self._timer.start()
+
+    def _pick(self, key: str) -> None:
+        c = QColorDialog.getColor(QColor(self._style()[key]), self)
+        if c.isValid():
+            _swatch(self.colors[key], c)
+            self._set(key, c.name())
+
+    def apply(self) -> None:
+        self.panel.host.save()
+        self.guard(lambda: self.e.apply_text_style("bible"))
+
+    def reset(self) -> None:
+        (self.cfg.get("looks") or {}).pop(self._look(), None)
+        self._load()
         self.apply()

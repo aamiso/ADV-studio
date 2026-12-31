@@ -293,29 +293,6 @@ class PhrasesTests(unittest.TestCase):
         self.assertEqual(eng.shown, [])
 
 
-class CreditsTests(unittest.TestCase):
-    def test_plan_and_offset(self):
-        from core import credits
-        text = " ".join(f"palabra{i}" for i in range(120)) + "\nGénesis 1:1-12"
-        self.assertTrue(credits.wants_credits(text))
-        self.assertFalse(credits.wants_credits("Porque de tal manera amó Dios al mundo\nJuan 3:16"))
-        p = credits.make_plan(text, win_h=400)
-        self.assertEqual(p.lines[0], "Génesis 1:1-12")          # la referencia va primero
-        self.assertTrue(p.scrolls)
-        self.assertEqual(credits.offset(p, 0), 0)
-        self.assertEqual(credits.offset(p, credits.HOLD_S), 0)  # se queda quieto al empezar
-        mid = credits.offset(p, credits.HOLD_S + 3)
-        self.assertGreater(mid, 0)
-        self.assertEqual(credits.offset(p, 1e6), p.distance)    # se detiene en el final
-        self.assertLessEqual(credits.offset(p, 1e6), p.text_h - p.win_h)
-
-    def test_short_text_does_not_scroll(self):
-        from core import credits
-        p = credits.make_plan("Jehová es mi pastor\nSalmos 23:1", win_h=400)
-        self.assertFalse(p.scrolls)
-        self.assertEqual(credits.offset(p, 100), 0)
-
-
 class RealBibleShapeTests(unittest.TestCase):
     def test_lookup_after_spoken(self):
         c = find_references(mini_bible(), "juan tres dieciséis al dieciocho")[0]

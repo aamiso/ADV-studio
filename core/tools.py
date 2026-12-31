@@ -11,10 +11,10 @@ import tempfile
 import time
 from pathlib import Path
 
-from core import credits
 from core.playlist import Playlist
 from core.subtitles import cue_at, parse_srt
 from core.types import TOOL_INPUT_NAMES
+from core.voice import wrap_lines
 
 log = logging.getLogger("adv.engine")
 
@@ -43,9 +43,6 @@ def abgr(hexcolor: str, default: int) -> int:
         return default
 
 
-_STYLE_BOX = {"extents_cx": 1600, "extents_cy": 260, "valign": "center"}  # cuadro normal, tras unos créditos
-
-
 class ToolsMixin:
     def _init_tools(self) -> None:
         self.playlist = Playlist()
@@ -57,12 +54,10 @@ class ToolsMixin:
         self._sub_last: str | None = None
         self._verse = ""                      # último versículo mostrado, para cambiar de estilo en vivo
         self._verse_n = 0
-        self._verse_card = False               # el canal de la Biblia quedó a pantalla completa (imagen)
         self.text_style: dict = {}            # {"subs": {"size":..,"face":..,"bk_opacity":..}} lo llena main desde la config
         self._style_sent: dict = {}
-        self._credits_used: set[int] = set()  # canales cuya fuente de texto quedó con el cuadro grande
-        self._credits: dict[int, dict] = {}   # canal -> {"plan", "t0", "off"}: pasajes largos que bajan solos
-        self.credits_speed = 0.7              # líneas por segundo
+        self._pages: dict | None = None       # pasaje largo en pantalla: {"pages", "i", "next"}
+        self.credits_speed = 0.7              # líneas por segundo que se leen en un pasaje largo
 
     # -- textos en overlay ------------------------------------------------------
     def _text_input(self, tool: str):
@@ -87,18 +82,10 @@ class ToolsMixin:
             return
         if tool == "bible":
             self._verse = text
-            if self._show_card(ch, text):
-                return
-        inp = self._text_input(tool)
-        if tool == "bible" and self._verse_card:  # volver de la imagen: recuperar posición y tamaño del texto
-            self._verse_card = False
-            self.apply_text_style(tool)
-        if tool == "bible" and credits.wants_credits(text):
-            self._show_credits(ch, inp, text)
+            self._show_card(ch, text)
             return
-        self._end_credits(ch)
-        inp.source.update({"text": text, **self._style_settings(tool), **(_STYLE_BOX if ch in self._credits_used else {})})
-        self._credits_used.discard(ch)
+        inp = self._text_input(tool)
+        inp.source.update({"text": text, **self._style_settings(tool)})
         if not self.overlay_on(ch):
             self.toggle_overlay(ch)
 
@@ -114,22 +101,32 @@ class ToolsMixin:
         if self._verse and self.text_visible("bible"):
             self.show_text("bible", self._verse)
 
-    def _show_card(self, ch: int, text: str) -> bool:
-        """False = usar la caja de texto: estilo clásico o pasaje tan largo que necesita desplazarse."""
-        look = self.verse_look()
-        if look == "clasico":
-            return False
+    def _verse_style(self, look: str) -> dict | None:
+        return ((self.text_style.get("bible") or {}).get("looks") or {}).get(look)
+
+    def _show_card(self, ch: int, text: str) -> None:
         import verse_card
 
-        img = verse_card.render(text, look, self.W, self.H)
-        if img is None:
-            return False
+        look = self.verse_look()
+        pages = verse_card.paginate(text, look, self._verse_style(look))
+        self._pages = {"pages": pages, "i": 0, "next": time.monotonic() + self._page_time(pages[0])} \
+            if len(pages) > 1 else None
+        self._put_card(ch, pages[0])
+        if not self.overlay_on(ch):
+            self.toggle_overlay(ch)
+
+    def _page_time(self, page: str) -> float:
+        return 2.5 + len(wrap_lines(page.rpartition("\n")[0], 44)) / max(0.1, self.credits_speed)
+
+    def _put_card(self, ch: int, text: str) -> None:
+        import verse_card
+
+        look = self.verse_look()
+        img = verse_card.render(text, look, self.W, self.H, self._verse_style(look))
         self._verse_n ^= 1  # dos archivos alternos: con la misma ruta libobs no vuelve a leer la imagen
         path = Path(tempfile.gettempdir()) / f"adv-versiculo-{self._verse_n}.png"
-        if not img.save(str(path)):
-            log.error("No se pudo guardar la imagen del versículo en %s", path)
-            return False
-        self._end_credits(ch)
+        if img is None or not img.save(str(path)):
+            raise RuntimeError(f"No se pudo crear la imagen del versículo en {path}")
         name = TOOL_INPUT_NAMES[5]
         inp = next((i for i in self.inputs if i.name == name and i.type_key == "image"), None)
         if inp is None:
@@ -140,55 +137,15 @@ class ToolsMixin:
         self.set_overlay_options(ch, pos="full", key=key, ms=ms)
         if self.overlay_input(ch) is not inp:
             self.set_overlay(ch, inp)
-        self._verse_card = True
-        if not self.overlay_on(ch):
-            self.toggle_overlay(ch)
-        return True
-
-    # -- pasajes largos: bajan solos como créditos ----------------------------------------
-    def _show_credits(self, ch: int, inp, text: str) -> None:
-        win_h = int(self.H * 0.42 / (self.W * 0.9 / 1600.0))  # la ventana ocupa ~42 % de la pantalla
-        plan = credits.make_plan(text, win_h=win_h, lines_per_s=self.credits_speed)
-        self._credits[ch] = {"plan": plan, "t0": time.monotonic(), "off": -1.0}
-        self._credits_used.add(ch)
-        inp.source.update({"text": "\n".join(plan.lines), "extents_cx": 1600, "extents_cy": plan.text_h,
-                           "valign": "top", "align": "center", **self._style_settings("bible")})
-        self._credits_place(ch, 0.0)
-        if not self.overlay_on(ch):
-            self.toggle_overlay(ch)
-
-    def _end_credits(self, ch: int) -> None:
-        if self._credits.pop(ch, None) is not None:
-            self._credits_reset(ch)
 
     def poll_credits(self) -> None:
-        """Mover el texto un poco: llamar unas 25 veces por segundo (sale casi gratis si no hay nada)."""
-        for ch, st in self._credits.items():
-            if not self.overlay_on(ch):
-                continue
-            off = round(credits.offset(st["plan"], time.monotonic() - st["t0"]))
-            if off != st["off"]:
-                st["off"] = off
-                self._credits_place(ch, off)
-
-    def _credits_geometry(self, plan) -> tuple[float, float, float, float]:
-        """(escala, centro x, centro y, alto visible en px de pantalla) de la ventana de créditos."""
-        s = self.W * 0.9 / 1600.0
-        win = plan.win_h * s
-        return s, self.W / 2.0, self.H - self.W * 0.03 - win / 2.0, win
-
-    def _credits_place(self, ch: int, off: float) -> None:
-        st = self._credits[ch]
-        plan, item = st["plan"], self.overlays[ch]["item"]
-        s, cx, cy, _ = self._credits_geometry(plan)
-        self._place(item, {"mode": "free", "x": cx, "y": cy, "sx": s, "sy": s})
-        item.crop = (0, int(off), 0, int(max(0, plan.text_h - off - plan.win_h)))
-
-    def _credits_reset(self, ch: int) -> None:
-        ov = self.overlays[ch]
-        if ov:
-            ov["item"].crop = (0, 0, 0, 0)
-            ov["placed"] = None  # poll_overlays lo vuelve a acomodar con el tamaño normal
+        """Pasar de página un pasaje largo (se queda en la última). Llamar varias veces por segundo."""
+        st, ch = self._pages, TEXT_TOOLS["bible"][1]
+        if not st or not self.overlay_on(ch) or st["i"] + 1 >= len(st["pages"]) or time.monotonic() < st["next"]:
+            return
+        st["i"] += 1
+        st["next"] = time.monotonic() + self._page_time(st["pages"][st["i"]])
+        self._put_card(ch, st["pages"][st["i"]])
 
     def _style_settings(self, tool: str) -> dict:
         """Ajustes de tipografía y fondo, solo cuando cambiaron desde la última vez."""
@@ -210,10 +167,12 @@ class ToolsMixin:
 
     def apply_text_style(self, tool: str) -> None:
         """Aplica ya la tipografía, la posición y el fondo guardados en text_style (para que se vea al cambiar)."""
+        if tool == "bible":  # es una imagen: se vuelve a dibujar solo si está al aire
+            if self._verse and self.text_visible(tool):
+                self.show_text(tool, self._verse)
+            return
         name, ch, pos, size, key, ms = TEXT_TOOLS[tool]
         st = self.text_style.get(tool) or {}
-        if tool == "bible" and self._verse_card:
-            return  # hay una imagen al aire: estos ajustes son del estilo Clásico y no deben taparla
         inp = self._text_input(tool)
         self.set_overlay_options(ch, pos=st.get("pos", pos), size=st.get("size_pct", size),
                                  **({"x": st["x"], "y": st["y"]} if "x" in st and "y" in st else {}))

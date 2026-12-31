@@ -17,6 +17,8 @@ import fluent_ui
 from config import STREAM_PRESETS
 from engine import INPUT_TYPES
 
+import net_audio
+from remote import local_ips
 log = logging.getLogger("adv.dialogs")
 
 
@@ -94,6 +96,10 @@ class AddInputDialog(QDialog):
         self.pages = QStackedWidget()
         self.pages.addWidget(scroll)
         self.pages.addWidget(stream)
+        wifi = QLabel(wifi_help())
+        wifi.setWordWrap(True)
+        wifi.setAlignment(Qt.AlignTop)
+        self.pages.addWidget(wifi)
 
         self.name_edit = QLineEdit()
         self.name_edit.textEdited.connect(lambda *_: setattr(self, "_name_touched", True))
@@ -128,9 +134,9 @@ class AddInputDialog(QDialog):
         if key is None:
             return
         self.type_key = key
-        self.pages.setCurrentIndex(1 if key == "stream" else 0)
+        self.pages.setCurrentIndex({"stream": 1, "wifi": 2}.get(key, 0))
         self._drop_tmp()
-        if key != "stream":
+        if key not in ("stream", "wifi"):
             self._load_form(key)
         if not self._name_touched:
             self.name_edit.setText(self.engine.unique_name(INPUT_TYPES[key]["base"]))
@@ -192,11 +198,21 @@ class AddInputDialog(QDialog):
                 return
             self.settings = stream_settings(self.s_kind.currentData(), self.s_url.text(),
                                             self.s_buf.value(), self.s_low.isChecked())
+        if self.type_key == "wifi":
+            self.settings = {"port": net_audio.PORT}  # ya viene configurado: no se abre otra ventana
         super().accept()
 
     @property
     def name(self) -> str:
         return self.name_edit.text().strip()
+
+
+def wifi_help() -> str:
+    ips = ", ".join(local_ips()) or "(sin red)"
+    return ("Recibe el audio de la consola que manda WiFi Audio Sender desde la otra PC. No hay que instalar "
+            f"ningún plugin.\n\nEn el Sender escribe:\n  IP de la PC 2:  {ips}\n  Puerto:  {net_audio.PORT}"
+            "\n\nSi Windows pregunta por el Firewall, presiona «Permitir acceso». La luz del Sender se pone verde "
+            "cuando ADV Studio está recibiendo.")
 
 
 # ==========================================================================

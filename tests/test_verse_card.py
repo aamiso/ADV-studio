@@ -18,9 +18,17 @@ class Card(unittest.TestCase):
             self.assertEqual((img.width(), img.height(), img.pixelColor(5, 5).alpha()), (1280, 720, 0))
         self.assertGreater(verse_card.render(TEXT, "completa", 1280, 720).pixelColor(5, 5).alpha(), 0)
 
-    def test_pasaje_muy_largo_vuelve_al_texto_que_se_desplaza(self):
-        for look in ("franja", "tarjeta", "completa"):
-            self.assertIsNone(verse_card.render("palabra " * 900 + "\nSalmos 119:1-60", look, 1920, 1080))
+    def test_pasaje_muy_largo_se_reparte_en_paginas_que_caben(self):
+        text = "palabra " * 900 + "\nSalmos 119:1-60"
+        for look in verse_card.LOOKS:
+            pages = verse_card.paginate(text, look)
+            self.assertGreater(len(pages), 1)
+            self.assertTrue(all(verse_card.render(p, look, 640, 360) is not None for p in pages))
+            self.assertEqual(sum(p.rpartition("\n")[0].count("palabra") for p in pages), 900)
+
+    def test_los_colores_guardados_se_usan(self):
+        img = verse_card.render(TEXT, "completa", 640, 360, {"box": "#ff0000", "opacity": 100})
+        self.assertEqual(img.pixelColor(2, 2).name(), "#ff0000")
 
     def test_estilo_desconocido_usa_la_franja(self):
         t = ToolsMixin()

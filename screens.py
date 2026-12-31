@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QI
 
 import glass
 import volume
-from xair_dialog import FADER_QSS
+from xair_dialog import Fader
 from audio import BUS_NAMES, FLOOR_DB
 from core import audiofx
 from widgets import MasterStrip
@@ -30,10 +30,11 @@ class ScaleMeter(QWidget):
     HOLD_S, CLIP_S, FALL_DB = 1.5, 3.0, 3.0
     CLIP_BOX = 12
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, labels: bool = True) -> None:
         super().__init__(parent)
+        self.labels = labels
         self.db, self.peak, self.peak_t, self.clip_until = -100.0, -100.0, 0.0, 0.0
-        self.setFixedWidth(36)
+        self.setFixedWidth(36 if labels else 14)
         self.setMinimumHeight(120)
         self.setToolTip("Clic para apagar la luz roja")
 
@@ -84,7 +85,7 @@ class ScaleMeter(QWidget):
         f.setPixelSize(9)
         p.setFont(f)
         p.setPen(QColor(200, 204, 214, 190))
-        for m in self.MARKS:
+        for m in self.MARKS if self.labels else ():
             y = self._y(m, top, h)
             p.drawLine(int(bar.x()) - 4, int(y), int(bar.x()) - 1, int(y))
             p.drawText(QRectF(0, y - 6, bar.x() - 6, 12), Qt.AlignRight | Qt.AlignVCenter, str(m))
@@ -280,6 +281,10 @@ def _snapshot(page: QWidget) -> QPixmap:
     return pm
 
 
+def _marks() -> list[tuple[float, str]]:
+    return [(volume.vol_to_pos(10 ** (d / 20)), str(d)) for d in (0, -5, -10, -20, -30, -50)]
+
+
 def vol_db(v: float) -> str:
     """Volumen lineal (0 a 1) como texto en dB."""
     import math
@@ -326,14 +331,12 @@ class ChannelStrip(QFrame):
         lay.addWidget(self.title)
         mid = QHBoxLayout()
         mid.setSpacing(4)
-        self.slider = QSlider(Qt.Vertical)
+        self.slider = Fader(_marks())
         self.slider.setRange(0, 100)
         self.slider.setValue(volume.vol_to_slider(inp.vol))
         self.slider.setMinimumHeight(200)
         self.slider.setToolTip("Volumen")
-        self.slider.setStyleSheet(FADER_QSS)
-        self.slider.setFixedWidth(44)
-        self.meter = ScaleMeter()
+        self.meter = ScaleMeter(labels=False)  # la escala ya la trae el fader
         mid.addWidget(self.slider, 1, Qt.AlignHCenter)
         mid.addWidget(self.meter)
         lay.addLayout(mid, 1)
@@ -603,9 +606,7 @@ class AudioScreen(QWidget):
         ml.addWidget(win._label("Master y mezclas", "sub"))
         mrow = QHBoxLayout()
         mrow.setSpacing(6)
-        self.mslider = QSlider(Qt.Vertical)
-        self.mslider.setStyleSheet(FADER_QSS)
-        self.mslider.setFixedWidth(44)
+        self.mslider = Fader(_marks())
         self.mslider.setRange(0, 100)
         self.mslider.setMinimumHeight(200)
         self.mslider.setToolTip("Volumen master")
@@ -614,7 +615,7 @@ class AudioScreen(QWidget):
         for name in ("Master", "A", "B"):
             col = QVBoxLayout()
             col.setSpacing(2)
-            m = ScaleMeter()
+            m = ScaleMeter(labels=False)
             self.bus_meters.append(m)
             col.addWidget(m, 1)
             cap = QLabel(name)

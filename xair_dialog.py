@@ -63,12 +63,40 @@ def tile_style(color_idx: int) -> str:
             "font-size: 12px; font-weight: 700; padding: 6px 0; }")
 
 
-# Fader grueso: riel de 20 px (lo recorrido, de abajo hasta la perilla, en blanco) y perilla ancha, para verlo y tocarlo mejor
-FADER_QSS = ("QSlider::groove:vertical { background: #2c2c33; width: 20px; border-radius: 10px; } "
-             "QSlider::sub-page:vertical { background: #2c2c33; border-radius: 10px; } "
-             "QSlider::add-page:vertical { background: #f2f2f4; border-radius: 10px; } "
-             "QSlider::handle:vertical { background: #ffffff; border: 1px solid #9a9aa3; height: 30px; "
-             "margin: 0 -12px; border-radius: 7px; }")
+# Fader como el de la app X Air: ranura delgada, perilla plateada con raya al centro y escala en dB al lado
+FADER_QSS = ("QSlider::groove:vertical { background: #08080a; border: 1px solid #3a3a42; width: 6px; border-radius: 3px; } "
+             "QSlider::sub-page:vertical, QSlider::add-page:vertical { background: #08080a; border-radius: 3px; } "
+             "QSlider::handle:vertical { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:0.2 #c4c6cc, "
+             "stop:0.45 #eceef2, stop:0.46 #1b1b1f, stop:0.54 #1b1b1f, stop:0.55 #e4e6ea, stop:0.8 #aeb1b8, stop:1 #82858d); "
+             "border: 1px solid #0c0c0e; height: 52px; margin: 0 -14px; border-radius: 4px; }")
+FADER_W = 66
+
+
+class Fader(QSlider):
+    """Slider vertical con marcas de dB. `marks` son (posición de 0 a 1, texto)."""
+
+    def __init__(self, marks) -> None:
+        super().__init__(Qt.Vertical)
+        self.marks = marks
+        self.setStyleSheet(FADER_QSS)
+        self.setFixedWidth(FADER_W)
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        travel, mid = self.height() - 54.0, self.width() / 2  # 54 = perilla con su borde
+        f = QFont(self.font())
+        f.setPixelSize(10)
+        p.setFont(f)
+        for pos, text in self.marks:
+            y = round(27 + (1.0 - pos) * travel)
+            p.setPen(QColor(255, 255, 255, 80))
+            p.drawLine(int(mid) - 13, y, int(mid) - 6, y)
+            p.drawLine(int(mid) + 6, y, int(mid) + 13, y)
+            p.setPen(QColor(200, 204, 214, 200))
+            p.drawText(QRectF(0, y - 7, mid - 17, 14), Qt.AlignRight | Qt.AlignVCenter, text)
+        p.end()
+        super().paintEvent(ev)  # la ranura y la perilla van encima de las marcas
+
 
 MUTE_STYLE = ("QToolButton { padding: 8px 0; font-size: 11px; font-weight: 700; } "
               "QToolButton:checked { background: #e53935; color: #ffffff; border-color: #e53935; }")
@@ -97,11 +125,9 @@ class _Strip(QFrame):
         self.db = QLabel("")
         self.db.setAlignment(Qt.AlignCenter)
         self.db.setStyleSheet("font-size: 12px; font-weight: 700;")
-        self.slider = QSlider(Qt.Vertical)
+        self.slider = Fader([(xair.db_to_fader(d), str(d)) for d in (10, 5, 0, -5, -10, -20, -30, -50)])
         self.slider.setRange(0, 1000)
         self.slider.setMinimumHeight(120)
-        self.slider.setStyleSheet(FADER_QSS)
-        self.slider.setFixedWidth(44)
         self.num = QLabel(f"CH {n:02d}" if n else "MAIN")
         self.num.setObjectName("sub")
         self.num.setAlignment(Qt.AlignCenter)

@@ -20,6 +20,7 @@ from audio import MasterTap
 from pathlib import Path
 import logging
 
+import net_audio
 from core.types import INPUT_TYPES, MAX_AUDIO_INPUTS, N_OVERLAYS, OVERLAY_CHANNEL0, TRANSITIONS, TRANSITION_BY_KEY, Input, parse_resolution  # noqa: F401 (main.py y dialogs.py los importan de aqui)
 from core.scenes import Composition, ScenesMixin  # noqa: F401
 from core.sources import SourcesMixin
@@ -93,6 +94,10 @@ class Engine(SourcesMixin, TransformMixin, LayersMixin, MixerMixin, TransitionsM
             log.warning("Módulos que no cargaron: %s", self.obs.failed_modules)
         log.info("libobs versión %s", self.obs.version)
 
+        try:
+            net_audio.register()  # antes de listar los tipos de input
+        except Exception:
+            log.exception("No se pudo registrar el audio por WiFi")
         for t in enum_input_types2():
             self.available_inputs.add(t.id)
             self.available_inputs.add(t.unversioned_id)

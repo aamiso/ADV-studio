@@ -24,6 +24,8 @@ INPUT_TYPES: dict[str, dict] = {
                  video=True, base="Título"),
     "mic": dict(label="Entrada de audio (micrófono)", kinds=["wasapi_input_capture"],
                 video=False, base="Micrófono"),
+    "wifi": dict(label="Audio por WiFi (consola, VBAN)", kinds=["adv_vban_input"],
+                 video=False, base="Audio WiFi"),
     "desktop_audio": dict(label="Audio de la computadora", kinds=["wasapi_output_capture"],
                           video=False, base="Audio PC"),
 }
@@ -78,6 +80,7 @@ class Input:
         self.vol = 1.0   # volumen del canal (antes del master)
         self.meter = None          # VolumeMeter de libobs, solo para comparar en el log
         self.tap = None            # medidor propio (audio.LevelTap)
+        self.net = None            # receptor de red (solo inputs de audio por WiFi)
         self.vm_calls = 0
         self.vm_db = FLOOR_DB
         self.gain = 1.0            # volumen efectivo (canal x master, 0 si está silenciado)

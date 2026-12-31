@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import weakref
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (QBrush, QColor, QCursor, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QRadialGradient)
-from PySide6.QtWidgets import QApplication, QFrame, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QFrame, QWidget
 
 RADIUS = 10.0
 GLOW_RADIUS = 190.0
@@ -42,16 +42,29 @@ def _backdrop_image() -> QImage:
 _BACKDROP: QImage | None = None
 
 
+def paint_backdrop(widget) -> None:
+    global _BACKDROP
+    if _BACKDROP is None:
+        _BACKDROP = _backdrop_image()
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawImage(widget.rect(), _BACKDROP)
+
+
+class DialogBackdrop(QObject):
+    """Filtro de la aplicación: toda ventana de diálogo usa el mismo fondo que la principal."""
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Paint and isinstance(obj, QDialog):
+            paint_backdrop(obj)
+        return False
+
+
 class Backdrop(QWidget):
     """Fondo de la ventana: imagen pequeña estirada con suavizado."""
 
     def paintEvent(self, e) -> None:
-        global _BACKDROP
-        if _BACKDROP is None:
-            _BACKDROP = _backdrop_image()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.drawImage(self.rect(), _BACKDROP)
+        paint_backdrop(self)
 
 
 class _Hub:

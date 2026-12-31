@@ -22,44 +22,31 @@ log = logging.getLogger("adv.voice")
 
 
 class _SideTabs(QWidget):
-    """Menú de secciones a la izquierda (Sidebar de Fluent Blue, o una lista simple) y la página a la derecha."""
-    ICONS = ("file-text", "type", "edit", "settings")
+    """Menú de secciones a la izquierda y la página a la derecha, en dos paneles como el resto de la app."""
 
     def __init__(self) -> None:
         super().__init__()
         self.stack = QStackedWidget()
-        if fluent_ui.on():
-            from fluent_blue import Sidebar
-
-            self.menu = Sidebar(width=170)
-            self.menu.current_changed.connect(lambda k: self.stack.setCurrentIndex(int(k)))
-        else:
-            self.menu = QListWidget()
-            self.menu.setFixedWidth(150)
-            self.menu.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.menu = QListWidget()
+        self.menu.setFixedWidth(170)
+        self.menu.currentRowChanged.connect(self.stack.setCurrentIndex)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.menu)
-        lay.addWidget(self.stack, 1)
+        for w, stretch in ((self.menu, 0), (self.stack, 1)):
+            box = glass.GlassFrame() if fluent_ui.on() else QFrame()
+            inner = QVBoxLayout(box)
+            inner.setContentsMargins(6, 6, 6, 6)
+            inner.addWidget(w)
+            lay.addWidget(box, stretch)
 
     def addTab(self, w, label: str) -> None:
-        i = self.stack.count()
         self.stack.addWidget(w)
-        if fluent_ui.on():
-            self.menu.add_item(label, key=str(i), icon=self.ICONS[i] if i < len(self.ICONS) else None)
-            if i == 0:
-                self.menu.set_current("0")
-        else:
-            self.menu.addItem(label)
-            if i == 0:
-                self.menu.setCurrentRow(0)
+        self.menu.addItem(label)
+        if self.stack.count() == 1:
+            self.menu.setCurrentRow(0)
 
     def setCurrentIndex(self, i: int) -> None:
-        self.stack.setCurrentIndex(i)
-        if fluent_ui.on():
-            self.menu.set_current(str(i))
-        else:
-            self.menu.setCurrentRow(i)
+        self.menu.setCurrentRow(i)
 
 
 def _btn(text: str, slot) -> QPushButton:
@@ -289,7 +276,7 @@ class VoiceTab(QScrollArea):
         self.dlg = QDialog(panel)
         self.dlg.setWindowTitle("Configuración de voz y Biblia")
         self.dlg.setModal(False)  # se puede seguir usando la Biblia mientras está abierta
-        self.dlg.resize(620, 560)
+        self.dlg.resize(720, 660)
         self.dlg_tabs = _SideTabs()  # menú vertical a la izquierda, como vMix
         dlay = QVBoxLayout(self.dlg)
         dlay.setContentsMargins(8, 8, 8, 8)
@@ -371,10 +358,10 @@ class VoiceTab(QScrollArea):
 
     def rebuild_style_pages(self) -> None:
         """Contenido de las páginas de texto de la Biblia y de los títulos."""
-        from text_style_page import StylePage
+        from text_style_page import BibleStylePage, StylePage
 
-        for host, tool in zip(self._style_hosts, ("bible", "title")):
-            host.setWidget(StylePage(self.panel, tool))
+        self._style_hosts[0].setWidget(BibleStylePage(self.panel))
+        self._style_hosts[1].setWidget(StylePage(self.panel, "title"))
 
     def open_settings(self, tab: str = "") -> None:
         i = {"biblia": 0, "titulos": 2}.get(tab)
@@ -418,6 +405,10 @@ class VoiceTab(QScrollArea):
     def set_look(self) -> None:
         self.panel.guard(lambda: self.panel.e.set_verse_look(self.look.currentData()))
         self.panel.host.save()
+        page = self._style_hosts[0].widget()  # la pestaña de ajustes muestra el mismo diseño
+        if page is not None and page.design.currentData() != self.look.currentData():
+            page.design.setCurrentIndex(page.design.findData(self.look.currentData()))
+            page._load()
 
     def toggle(self) -> None:
         if self.c.session.listening:

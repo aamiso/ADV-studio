@@ -54,7 +54,7 @@ import remote  # noqa: E402
 import screens  # noqa: E402
 import theme  # noqa: E402
 import volume  # noqa: E402
-from dialogs import AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
+from dialogs import wifi_help, AddInputDialog, FiltersDialog, InputConfigDialog, SettingsDialog  # noqa: E402
 from engine import N_OVERLAYS, Composition, Engine  # noqa: E402
 from editor import PreviewEditor
 from buses_dialog import BusesDialog
@@ -1252,6 +1252,9 @@ class MainWindow(QMainWindow):
 
     @safe
     def configure_input(self, inp) -> None:
+        if inp.type_key == "wifi":  # no tiene opciones del motor: solo los datos para el Sender
+            QMessageBox.information(self, inp.name, wifi_help())
+            return
         target = self.engine.entry_for(self.current_scene(), inp) or inp  # mover/ajustar actúa sobre la escena elegida
         dlg = InputConfigDialog(inp.source, inp.name, self, inp=target, engine=self.engine)
         if dlg.exec() == QDialog.Accepted:
@@ -1638,6 +1641,8 @@ def apply_style(app, cfg: dict):
     if fluent:
         qss += "\n" + fluent_ui.qss(app.styleSheet())  # las reglas de Switch y Sidebar que acaba de poner Fluent Blue
     app.setStyleSheet(qss)
+    if fluent:
+        app.installEventFilter(glass.DialogBackdrop(app))
     return theme.colors(dark, fluent), qss
 
 

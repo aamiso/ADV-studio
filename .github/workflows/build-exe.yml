@@ -34,6 +34,9 @@ jobs:
         continue-on-error: true
         run: python -c "import vosk, sounddevice; print('vosk y sounddevice cargan'); print(sounddevice.query_devices())"
 
+      - name: Probar el audio por WiFi con libobs
+        run: python tools/prueba_audio_wifi.py
+
       - name: Humo de la interfaz con Fluent Blue
         run: python tests/smoke_fluent.py humo.png
         env:

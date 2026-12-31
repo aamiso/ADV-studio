@@ -72,7 +72,7 @@ class ToolsPanel(QTabWidget):
             self.e.poll_credits()
         except Exception:  # noqa: BLE001
             log.exception("Falló el desplazamiento del pasaje")
-            self.e._credits.clear()
+            self.e._pages = None
 
     @property
     def voice(self):

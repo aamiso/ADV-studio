@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import net_audio
 from core.types import INPUT_TYPES
 from core.types import Input
 from core.types import MAX_AUDIO_INPUTS
@@ -73,6 +74,8 @@ class SourcesMixin:
                 inp.channel = next(c for c in range(1, MAX_AUDIO_INPUTS + 1) if c not in used)
                 get_lib().obs_set_output_source(inp.channel, source._ptr)
                 self._attach_meter(inp)
+                if type_key == "wifi":
+                    inp.net = net_audio.Receiver(net_audio.pusher(source), int(settings.get("port") or net_audio.PORT))
         except Exception:
             try:
                 source.release()
@@ -141,6 +144,9 @@ class SourcesMixin:
         from pylibobs._ffi import ffi, get_lib
 
         lib = get_lib()
+        if inp.net is not None:  # antes de soltar la fuente: el hilo le está escribiendo
+            inp.net.stop()
+            inp.net = None
         if inp.tap is not None:
             try:
                 inp.tap.detach()
