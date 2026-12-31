@@ -1,34 +1,46 @@
-# Como medir el rendimiento (etapa 1)
+# In-app performance measurements
 
-La medicion esta apagada por defecto. No cambia nada del programa: solo escribe archivos.
+Performance logging is off by default. When enabled, Studio writes measurement files for later review.
 
-## Encenderla (elige una)
-- ADV Launcher: engranaje de ADV Studio, marcar "Registrar rendimiento (CSV)".
-- Ejecutar con `--bench` (o `--bench-label=nombre` para ponerle etiqueta).
-- Variable de entorno `ADV_BENCH=1` (etiqueta: `ADV_BENCH_LABEL`).
+## Enable logging
 
-## Donde quedan los datos
-Carpeta `mediciones` junto al programa: un `rendimiento_<fecha>[_etiqueta].csv` (una fila por segundo) y un `.json` con el equipo, la version de libobs, los encoders registrados y las metricas no disponibles.
+Use the launcher's settings and select **Registrar rendimiento (CSV)**, or start Studio with `--bench`. The `--bench-label=name` option adds a label. The environment variable `ADV_BENCH=1` also enables logging, with an optional `ADV_BENCH_LABEL`.
 
-## Escenarios sugeridos (misma duracion, ej. 5 min, uno por archivo)
-S0 reposo sin inputs. S1 una camara. S2 camara + grabando. S3 camara + transmitiendo. S4 todo (inputs, multiview, grabar y transmitir).
-Resumen: `python tools/resumen_bench.py mediciones/rendimiento_X.csv` (mediana, p95 y maximo).
+## Output
 
-## Como leer las columnas
-- `cpu_app_pct` / `cpu_total_pct`: CPU del programa (incluye hilos de libobs) y de toda la PC.
-- `ram_app_ws_mb` / `ram_app_commit_mb`: memoria en uso / comprometida por el programa. `ram_total_pct`: toda la PC.
-- `gpu_*`: contadores de Windows (los mismos del Administrador de tareas). Vacios si el equipo no los ofrece.
-- `obs_fps`: fps reales del motor (debe ser el configurado). `render_ms_medio`: tiempo medio por cuadro; si se acerca a 1000/fps hay problemas.
-- `atrasados_nuevos`: cuadros que el motor no logro renderizar a tiempo en ese segundo. `saltados_nuevos`: cuadros que la salida de video salto. Lo sano es 0.
-- `trans_cuadros_perdidos`, `trans_congestion`, `trans_reconectando`: estado de la transmision (red/encoder). Congestion alta = la red no sube lo que se envia.
-- `audio_cb_por_s`: llamadas de audio por segundo (referencia). `audio_master_db`: nivel master (-100 = silencio).
-- `interfaz_tick_ms_*`: cuanto tarda el ciclo de la interfaz (100 ms). Si el maximo pasa de ~50 ms, la interfaz se siente lenta.
+The `mediciones` folder beside the application contains a `rendimiento_<date>[_label].csv` file with one row per second and a JSON file with machine information, the libobs version, registered encoders and unavailable metrics.
 
-## No disponible (no se inventa)
-Xruns/latencia de audio, espera del GIL, CPU por hilo, otros motores de GPU, bitrate real de red. Estan listados en el JSON (`metricas_no_disponibles`).
+Summarize a CSV with
 
-## Encoders (QSV, NVENC, AMF)
-El paquete de libobs incluye los modulos de NVENC, QSV y AMF. El JSON lista lo que libobs registro **en ese equipo** (`encoders`). Un id presente no prueba que funcione: eso solo se sabe creando el encoder (etapa futura). En el CI (sin GPU) solo aparecio `obs_x264` y AV1 por software, y `obs-nvenc` no cargo, como se espera sin tarjeta NVIDIA. Para tu T490s (Intel UHD 620) revisa tu propio JSON: busca `obs_qsv11` en `por_familia`.
+```powershell
+python tools/resumen_bench.py mediciones/rendimiento_X.csv
+```
 
-## Verificado
-Corrio en el CI de Windows (sin GPU): el CSV y el JSON se generan con todas las columnas, los contadores de GPU de Windows respondieron. **No** esta probado en un equipo con GPU real, ni transmitiendo/grabando.
+## Suggested scenarios
+
+Use equal durations, such as five minutes per scenario.
+
+| Scenario | Workload |
+| --- | --- |
+| S0 | Idle, no inputs |
+| S1 | One camera |
+| S2 | Camera and recording |
+| S3 | Camera and streaming |
+| S4 | Inputs, Multiview, recording and streaming |
+
+## Read the columns
+
+- `cpu_app_pct` and `cpu_total_pct` report application and system CPU.
+- `ram_app_ws_mb` and `ram_app_commit_mb` report application memory. `ram_total_pct` reports system memory use.
+- `gpu_*` contains Windows counters when available.
+- `obs_fps` and `render_ms_medio` report actual frame rate and average render time. Compare render time with 1000 divided by the configured frame rate.
+- `atrasados_nuevos` and `saltados_nuevos` count newly late and skipped frames.
+- `trans_cuadros_perdidos`, `trans_congestion` and `trans_reconectando` describe streaming status.
+- `audio_cb_por_s` counts audio callbacks. `audio_master_db` reports the master level.
+- `interfaz_tick_ms_*` measures the interface polling cycle.
+
+Audio underruns, per-thread CPU, actual network bitrate and some GPU metrics may be unavailable. The JSON lists unavailable metrics.
+
+## Encoders and validation
+
+The JSON lists encoders registered on the current computer. Registration alone does not establish that a hardware encoder can start. The historical Windows CI check generated CSV and JSON files without a physical GPU. Real-device streaming and recording were outside that check.

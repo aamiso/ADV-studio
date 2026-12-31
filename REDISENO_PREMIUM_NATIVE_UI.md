@@ -1,40 +1,19 @@
-# ADV Studio — Ajuste visual mínimo
+# Native interface design notes
 
-## Objetivo
+This historical design brief describes a proposed desktop appearance for the `rediseno/adv-studio` branch.
 
-Conservar exactamente la distribución actual de ADV Studio. El rediseño no debe reorganizar paneles ni cambiar el flujo de trabajo. Solo se añadirán una barra de menús y una barra de producción superior, con un acabado visual premium y nativo.
+## Scope
 
-## Alcance permitido
+Add a native menu bar with **File**, **Edit** and **View**, using actions already supported by the application. Add a compact production toolbar beneath it for existing recording, streaming, engine status, performance and information controls. Reuse existing widgets and callbacks when moving controls.
 
-1. **Barra de menús nativa de escritorio**, usando `QMainWindow.menuBar()`, con únicamente:
-   - **File**
-   - **Edit**
-   - **View**
+## Layout
 
-   Los menús deben contener acciones reales ya soportadas por la aplicación. No crear acciones ficticias ni añadir menús Scene, Tools, Window o Help.
+Preserve the arrangement of Preview, transition controls, Program, Scenes, Inputs and Mixer. Keep existing panel sizes, ordering and positions. The design brief leaves media engine, audio, overlays, streaming and recording behavior unchanged.
 
-2. **Barra de producción superior**, colocada debajo de los menús y encima de la interfaz actual. Debe reunir los controles de producción que ya existen, como grabar, transmitir, estado del motor, rendimiento e información. Si se trasladan controles que hoy están abajo, conservar sus mismos widgets, señales y comportamiento.
+## Visual direction
 
-## Lo que NO se debe cambiar
+Use a restrained desktop appearance with graphite surfaces, subtle separators, system typography and consistent controls. Keep the toolbar compact and avoid oversized buttons and additional cards.
 
-- Mantener la distribución actual de Preview, transición, Program, Escenas, Inputs y Mixer.
-- No mover Escenas ni Inputs, ni unirlos, separarlos o convertirlos en una barra lateral nueva.
-- No cambiar tamaños, proporciones, orden ni ubicación de los paneles actuales como parte de esta tarea.
-- No rediseñar el mezclador, los monitores, los mosaicos de inputs ni los controles de transición.
-- No modificar el motor libobs, escenas, audio, overlays, transmisión, grabación ni su lógica.
-- No migrar tecnologías ni reestructurar la arquitectura.
+## Validation
 
-## Dirección visual
-
-- Acabado sobrio, premium y nativo, inspirado en aplicaciones profesionales de escritorio.
-- Barra de menús discreta y barra de producción compacta, alineadas con el tema actual.
-- Grafito oscuro, superficies integradas, separadores sutiles, tipografía del sistema y controles consistentes.
-- Evitar tarjetas nuevas, bordes gruesos, botones sobredimensionados o una estética de dashboard.
-
-## Implementación y validación
-
-- Trabajar exclusivamente en `rediseno/adv-studio`; no modificar `main`.
-- Reutilizar acciones, widgets y callbacks existentes siempre que sea posible.
-- Mantener los atajos actuales y evitar conexiones duplicadas.
-- Comprobar que la barra superior no reduzca de forma importante el espacio de trabajo ni cambie el comportamiento de la distribución actual.
-- No afirmar que se probó en Windows si no se ejecutó allí.
+The brief targeted the design branch. Preserve shortcuts, avoid duplicate signal connections and check that the toolbar leaves sufficient workspace. Windows validation requires an actual Windows run.

@@ -1,19 +1,20 @@
-# Etapa 3A: escenas e inputs (Slint + Rust + libobs)
+# Stage 3A — Scenes and inputs
 
-## Que se migro (auditado contra engine.py, core/scenes.py, core/sources.py, core/transitions.py)
-- `adv-core/model.rs`: reglas de escenas e inputs (solo video en escenas, la primera fuente llena el lienzo y las siguientes entran a medio tamano, no se quita lo que esta en vivo, la previa se reasigna, limite de 32 de audio, escena por defecto).
-- `adv-core/engine.rs`: une el modelo con libobs. Inputs (imagen, video, stream, texto, captura de pantalla y tipos `raw:<id>` de libobs), escenas, capas (orden, ver/ocultar, bloquear, transformacion), Vista previa y En vivo con Corte y Fundido (500 ms como en Python), duplicar escena, guardar y abrir el formato de config.json de Python.
-- `obs-ffi/objects.rs`: escenas, items, fuentes, ajustes y transiciones de libobs. Toda llamada a libobs pasa por esta capa.
-- Interfaz: lista de escenas (Nueva, Copiar, Quitar, clic = Vista previa), lista de inputs (Agregar, A la escena, Quitar), capas de la escena (Arriba, Abajo, Ver/Ocultar, Bloq., Sacar), botones Corte y Fundido.
+This historical Slint, Rust and libobs experiment compared behavior with the Python implementation in `engine.py` and `core/`.
 
-## Verificado en Windows (GitHub Actions)
-- 23 pruebas puras + prueba con libobs real (`adv-core/tests/engine_obs.rs`): imagen BMP generada (64x32 cargada por libobs), texto, color, escenas, orden, visibilidad, bloqueo, corte y fundido, duplicar, guardar/abrir, cierre.
-- App completa a escala 1, 1.25 y 1.5: video dibujando, geometria correcta, clics, cierre con codigo 0.
-- Medicion (4 nucleos, sin GPU, 2 rondas): Slint 3.1 % CPU / 61 MB; Python 12.5 % / 192 MB. Ojo: Slint tiene hoy menos funciones activas que Python (sin audio, filtros ni salidas) y escenas casi vacias, asi que no es una comparacion equivalente.
+## Implementation
 
-## Pendiente / no verificado
-- Camara: falta elegir el dispositivo (propiedades de libobs). Se muestra como no disponible, no se finge.
-- Los botones nuevos de la interfaz no se probaron con clics reales (solo el motor que llaman). No hay selector de archivos: la ruta se escribe.
-- Arrastrar y editar en la Vista previa (PosCanvas), filtros, capas/overlays, herramientas, salidas, Multiview.
-- Importar un config.json con camara: esa entrada se informa como no restaurada y sus campos extra se perderian al guardar.
-- Mezclador de audio: siguiente subetapa (3C).
+- `adv-core/model.rs` models video-only scenes and inputs. The first source fills the canvas, later sources start at half size, and the live scene cannot be removed. The model includes a default scene and a limit of 32 audio inputs.
+- `adv-core/engine.rs` connects the model to libobs. It supports image, video, stream, text and screen sources, raw libobs source types, layer ordering, visibility, locking, transforms, scene duplication and Python-compatible configuration.
+- `obs-ffi/objects.rs` wraps libobs scenes, items, sources, settings and transitions.
+- The interface provides scene and input lists, layer controls, Preview and Program, Cut and a 500 ms Fade.
+
+## Recorded validation
+
+Windows CI ran 23 pure tests and a libobs integration test covering generated images, text, color, scenes, ordering, visibility, locking, transitions, duplication, configuration and shutdown. The application rendered video and handled clicks at scale factors 1, 1.25 and 1.5.
+
+Two runs on a four-core machine without a GPU recorded 3.1% CPU and 61 MB for Slint versus 12.5% and 192 MB for Python. The workloads differed substantially, so these figures cannot establish a performance advantage.
+
+## Open items at this stage
+
+Camera device selection, direct file selection, preview manipulation, filters, overlays, outputs and Multiview remained incomplete. Camera entries in imported configuration could not be restored fully. Audio mixing was planned for the next stage.

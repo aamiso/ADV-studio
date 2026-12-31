@@ -1,26 +1,27 @@
-# Etapa 4A: grabar, transmitir, configuracion y guardado (Slint + Rust + libobs)
+# Stage 4A — Outputs and configuration
 
-## Auditoria del original (core/outputs.py, config.py)
-Un solo encoder de video x264 (CBR, keyint 2 s, veryfast, high) compartido; un encoder AAC por mezcla (Master, A o B; grabacion y transmision comparten si usan la misma). Grabacion a `culto-AAAA-MM-DD_HH-MM-SS.mp4` (mp4_output, si no ffmpeg_muxer). Transmision RTMP (pide servidor y clave) o SRT/RIST (ffmpeg_mpegts_muxer, sin clave), 20 reintentos cada 10 s. Los encoders se sueltan al quedar sin salidas. Configuracion en config.json (`{"config":..., "inputs":...}`).
+This historical Slint and Rust experiment describes recording, streaming, configuration and keyboard shortcuts.
 
-## Migrado
-- `obs-ffi/outputs.rs`: encoders, servicio y salidas de libobs. `adv-core/outputs.rs`: reglas y mensajes de error iguales a Python. `adv-core/config.rs`: Config con valores por defecto de Python, lectura/escritura del mismo formato conservando campos desconocidos, guardado atomico, resolucion y fps al iniciar.
-- Motor: start/stop de grabacion y transmision, estadisticas (cuadros perdidos, congestion, reconectando), cierre ordenado (salidas, encoders, escenas, libobs).
-- La app guarda en `%APPDATA%\ADV-Studio-Slint\config.json` (otra carpeta que la de Python); si no existe, importa la de Python en solo lectura. Guarda al cerrar y cada 15 s. En `--auto-exit` (CI) no lee ni guarda.
-- Interfaz: Grabar/Transmitir con cronometro, panel de Configuracion (carpeta, servidor, clave, bitrates, resolucion, mezcla de grabacion y de transmision).
-- Hallazgo: libobs busca `obs-ffmpeg-mux.exe` junto al programa que la usa, no junto a obs.dll. El motor lo copia al iniciar; si se empaqueta la app, ese archivo debe ir junto al .exe.
+## Output behavior
 
-## Pruebas en Windows (GitHub Actions)
-- 36 pruebas de reglas/configuracion; `outputs_obs.rs` con libobs real: graba 5 s de video de color + tono; el MP4 resultante (927 834 bytes) tiene `moov`, `avc1` (H.264) y `mp4a` (AAC), y los bytes crecen mientras graba. Doble grabacion, segunda grabacion tras una transmision, errores de transmision con los textos de Python, transmision a un puerto cerrado sin colgarse y cierre limpio.
-- Autoprueba de la interfaz: los botones Grabar/Transmitir llaman al motor (grabar crea un archivo de mas de 1 KB; transmitir sin clave muestra el mensaje).
-- Rendimiento (2 rondas, 4 nucleos, sin GPU, sin grabar): RAM Slint 61 MB contra 148-189 MB de Python. CPU: Slint 7,4 a 14,1 % y Python 8,2 a 11,7 % segun la corrida; el ruido entre corridas es mayor que la diferencia, asi que no hay conclusion de CPU.
+The Python implementation shares an x264 video encoder between recording and streaming, with AAC audio encoders per selected mix. Recording produces timestamped MP4 files. RTMP uses a server and stream key, while SRT and RIST use a destination address. The documented reconnect policy was 20 attempts at 10-second intervals.
 
-## Pendiente / no verificado
-- Transmitir a un servidor real (YouTube, Facebook, SRT): no hay servidor en CI. Solo se probo que falla y se detiene bien contra un puerto cerrado.
-- Grabar con camara real, CPU mientras codifica y estabilidad en servicios largos.
-- Guardado y carga de la configuracion con la interfaz real (la autoprueba de CI no guarda). La logica esta probada con pruebas unitarias de archivos temporales.
-- Detener una grabacion bloquea la ventana hasta que libobs cierre el archivo (normalmente menos de un segundo, maximo 10 s).
-- Cambiar la resolucion o los fps se aplica al reiniciar; el cambio en caliente no esta migrado.
+## Implementation
 
-## Atajos de teclado (agregado)
-Mismas acciones y teclas por defecto que shortcuts.py (Enter = Corte, Espacio = Transicion, Ctrl+R = Grabar, 1 a 9 eligen la capa n de la escena en Vista previa) y las que el usuario cambio en `config["shortcuts"]` (se leen de la configuracion importada). Un cuadro de texto con foco se queda con sus teclas (no corta al escribir). Overlays, Multiview, Titulo, Biblia, Subtitulos y Lista avisan "aun no esta migrada". No esta migrada la ventana para cambiar las teclas ni el aviso de teclas repetidas en la interfaz (la regla `conflicts` ya existe y esta probada). Verificado: pruebas unitarias de teclas y la autoprueba de CI (Enter corta, Ctrl+1 avisa). No verificado: teclado fisico real (Ctrl+letra llega como caracter de control en Windows; se normalizo pero solo se probo con la funcion, no con pulsaciones).
+`obs-ffi/outputs.rs` wraps encoders, services and outputs. `adv-core/outputs.rs` implements output rules and `adv-core/config.rs` reads and writes the Python-compatible JSON format. The engine starts and stops outputs and reports dropped frames, congestion and reconnection.
+
+The experimental app stores settings in `%APPDATA%\ADV-Studio-Slint\config.json` and can import Python settings if its own file is absent. Its UI includes recording and streaming controls, timers and settings for folders, destinations, bitrates, resolution and audio mixes.
+
+libobs looked for `obs-ffmpeg-mux.exe` beside the application executable, so packaging needed to include it there.
+
+## Recorded validation
+
+Windows CI ran 36 rules and configuration tests. A libobs integration test recorded five seconds of generated video and tone into an MP4 containing H.264 and AAC tracks. Tests covered repeated recording, output error handling and shutdown. UI self-tests verified that recording created a file and streaming without a key displayed an error.
+
+Idle memory was 61 MB for Slint versus 148–189 MB for Python in two rounds. CPU measurements varied too much to establish a difference.
+
+## Open items at this stage
+
+A real streaming destination, physical camera capture and long sessions were not validated. The CI self-test did not exercise saving through the live UI. Recording finalization could block the window for up to 10 seconds. Resolution and frame-rate changes required a restart.
+
+The experiment supported the default shortcuts and imported shortcut overrides. Text fields retained their own keystrokes. Several presentation tools and the shortcut editor remained outside this stage.

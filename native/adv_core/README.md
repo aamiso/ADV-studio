@@ -1,15 +1,15 @@
 # ADV Core
 
-Native Rust extension for ADV Studio, exposed to Python through PyO3.
+ADV Core is an optional Rust extension for the Python application, exposed through PyO3.
 
-## Current status
+## API
 
-This is the first integration milestone. It provides a version identifier and a health check so CI can verify that the Rust library compiles, installs, and imports from Python.
+- `engine_version()` returns the extension version.
+- `health_check()` returns a successful health-check result.
+- `grid_shape(n)` returns the Multiview grid dimensions for supported cell counts and preserves Python comparison behavior.
 
-The existing Python application and its `core/` package remain unchanged. libobs continues to own media capture, rendering, audio, and encoding.
+The application retains its Python fallback when the extension is unavailable. Media capture, rendering, audio and encoding remain in libobs.
 
 ## Build
 
-The GitHub Actions workflow `Build ADV Core (Rust)` builds a Windows x64 wheel for Python 3.12 and uploads it as an artifact.
-
-Rust is installed by GitHub Actions; a local Rust installation is not required for this CI build.
+The [Build ADV Core (Rust) workflow](../../.github/workflows/build-rust-core.yml) builds a Windows x64 wheel for Python 3.12. The workflow can build the extension without a local Rust installation.
