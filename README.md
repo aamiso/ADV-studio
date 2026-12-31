@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="112" alt="ADV Studio logo">
+  <img src="assets/logo_icono.png" width="112" alt="ADV Studio logo">
 </p>
 
 <h1 align="center">ADV Studio</h1>
@@ -25,7 +25,7 @@ The Windows application uses the OBS engine (libobs) through [pylibobs](https://
 - **Video and media** — Add cameras, capture devices, displays, images, video, text and network media sources.
 - **Audio mixing** — Adjust channel and master volume, mute, solo, switch to mono, route audio to mixes and apply filters.
 - **Recording and streaming** — Record MP4 files and configure streaming destinations. Choose software encoding or available hardware encoding options.
-- **Service presentation** — Display titles, Bible passages and timed SRT subtitles over the program. Bible text is loaded from a user-provided file.
+- **Service presentation** — Display titles, Bible passages and timed SRT subtitles over the program. Manage media playback with the playlist. Bible text is loaded from a user-provided file.
 - **Monitoring** — Open Multiview, view a clean output window and monitor production status.
 - **Workflow** — Save presets and settings, configure shortcuts, and use the launcher to open or update Studio.
 

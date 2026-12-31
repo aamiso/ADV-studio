@@ -54,3 +54,13 @@ See [CSV measurements](MEDICION_RENDIMIENTO.md) and [Windows process measurement
 ## Contributing
 
 Open an [issue](https://github.com/aamiso/ADV-studio/issues) to describe a bug or proposed improvement. For a change, include the affected behavior, relevant tests and any Windows-specific validation. Keep documentation aligned with the implementation and identify experimental branch results clearly.
+
+## Publish a release
+
+The release workflow builds the Windows installer and portable archive and attaches them to the release.
+
+For an automatic release, update `VERSION` in `version.py` and push the change to `main`. The workflow uses the version to create a tag such as `v1.1.0`.
+
+For a manual release, open **Releases → Draft a new release**, create a version tag such as `v1.1.0`, and publish it. The release workflow builds the assets for that tag.
+
+Monitor the workflow in **Actions** and confirm that the release contains both `ADV-Studio-Setup.exe` and `ADV-Launcher-windows.zip`. The build can take several minutes.
