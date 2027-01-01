@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QProgressBar, QScrollArea,
                                QPushButton, QSizePolicy, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -17,9 +17,9 @@ import volume
 from xair_dialog import Fader
 from audio import BUS_NAMES, FLOOR_DB
 from core import audiofx
-from widgets import MasterStrip
+from widgets import LitFrame, MasterStrip, NativeVideo
 
-SLIDE_MS = 360
+SLIDE_MS = 520
 TAB_W, TAB_H = 22, 132
 
 
@@ -139,7 +139,9 @@ class EdgeTab(QAbstractButton):
 
 
 class _Slide(QWidget):
-    """La animación: solo pinta dos fotos ya hechas. Es lo más barato que puede hacer Qt en cada cuadro."""
+    """La animación: pinta dos fotos ya hechas sobre el fondo quieto. Una sale y se apaga mientras la otra entra y se enciende."""
+
+    GAP = 48  # aire entre las dos pantallas
 
     def __init__(self, parent: QWidget, old: QPixmap, new: QPixmap, d: int) -> None:
         super().__init__(parent)
@@ -155,17 +157,29 @@ class _Slide(QWidget):
     def paintEvent(self, _ev) -> None:
         p = QPainter(self)
         p.drawPixmap(0, 0, self.bg)  # el fondo queda quieto
-        shift = round(self.x * self.width()) * self.d
-        p.drawPixmap(self.inset - shift, 0, self.old)
-        p.drawPixmap(self.inset - shift + self.d * self.width(), 0, self.new)
+        span = self.width() + self.GAP
+        shift = self.x * span * self.d
+        p.setRenderHint(QPainter.SmoothPixmapTransform)  # posiciones con decimales: el final del recorrido no va a saltos
+        for pm, x, glow in ((self.old, -shift, 1.0 - self.x), (self.new, self.d * span - shift, self.x)):
+            if abs(x) < self.width() and glow > 0.0:
+                p.setOpacity(min(0.15 + glow, 1.0))
+                p.drawPixmap(QPointF(self.inset + x, 0), pm)
 
     inset = 0
+
+
+def _curve() -> QEasingCurve:
+    """Arranca rápido y frena largo y suave, como las pantallas de un teléfono."""
+    c = QEasingCurve(QEasingCurve.BezierSpline)
+    c.addCubicBezierSegment(QPointF(0.26, 0.9), QPointF(0.32, 1.0), QPointF(1.0, 1.0))
+    return c
 
 
 class SlideStack(QWidget):
     """Varias pantallas en fila. Solo se ve una; cambiar de pantalla las desliza como una página."""
 
     changed = Signal(int)
+    settled = Signal(int)  # terminó de deslizar
 
     def __init__(self, parent=None, inset: int = 0, tabs: bool = True) -> None:
         super().__init__(parent)
@@ -235,6 +249,7 @@ class SlideStack(QWidget):
                 s.deleteLater()
             self._group = None
             self._tabs()
+            self.settled.emit(i)
 
         if not animate:
             done()
@@ -248,7 +263,7 @@ class SlideStack(QWidget):
         new.hide()
         a = QVariantAnimation(self)
         a.setDuration(SLIDE_MS)
-        a.setEasingCurve(QEasingCurve.InOutCubic)
+        a.setEasingCurve(_curve())
         a.setStartValue(0.0)
         a.setEndValue(1.0)
         a.valueChanged.connect(view.move_to)
@@ -279,7 +294,25 @@ def _snapshot(page: QWidget) -> QPixmap:
     pm.setDevicePixelRatio(ratio)
     pm.fill(Qt.transparent)
     page.render(pm, QPoint(), QRegion(), QWidget.DrawChildren)
+    _paint_videos(page, pm)
     return pm
+
+
+def _paint_videos(page: QWidget, pm: QPixmap) -> None:
+    """El video lo dibuja libobs y Qt no lo ve: en la foto saldría negro. Se toma de la pantalla y se recuerda para el regreso."""
+    if QGuiApplication.platformName() != "windows":
+        return
+    p = QPainter(pm)
+    for v in page.findChildren(NativeVideo):
+        r = v.visibleRegion().boundingRect()
+        if v.isVisible() and not r.isEmpty():
+            scr, at = v.screen(), v.mapToGlobal(r.topLeft())
+            o = scr.geometry().topLeft()
+            still = scr.grabWindow(0, at.x() - o.x(), at.y() - o.y(), r.width(), r.height())
+            v.still = None if still.isNull() else (QRect(v.mapTo(page, r.topLeft()), r.size()), still)
+        if v.still is not None:
+            p.drawPixmap(v.still[0], v.still[1])
+    p.end()
 
 
 def _marks() -> list[tuple[float, str]]:
@@ -308,7 +341,7 @@ def _small_btn(text: str, tip: str, checkable: bool = True, name: str = "") -> Q
     return b
 
 
-class ChannelStrip(QFrame):
+class ChannelStrip(LitFrame):
     """Canal grande de la pantalla de Audio: volumen en dB, medidor con picos, Mute/Solo/Mono, mezclas y efectos."""
 
     menu_requested = Signal(object, QPoint)

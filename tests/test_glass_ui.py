@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import fluent_ui  # noqa: E402
@@ -40,6 +41,50 @@ class GlassFrameTest(unittest.TestCase):
             g.setKind("onair")  # otro color de borde: foto nueva
             g.grab()
             self.assertEqual(paint.call_count, 3)
+
+
+class LightTest(unittest.TestCase):
+    """La luz se mueve cuadro a cuadro con step(); aquí se llama a mano, sin temporizador ni mouse."""
+
+    def setUp(self):
+        self.g = glass.GlassFrame(light=False)
+        self.g.resize(400, 300)
+
+    def run_to(self, x, y, frames=60, active=True):
+        pos = self.g.mapToGlobal(QPoint(x, y))
+        return [self.g.step(pos, True, active) for _ in range(frames)]
+
+    def test_sigue_al_cursor_y_se_detiene_al_llegar(self):
+        self.run_to(100, 100, 1)
+        self.run_to(300, 200, 1)
+        self.assertTrue(100 < self.g.pos_.x() < 300)  # con inercia: no salta
+        moving = self.run_to(300, 200)
+        self.assertAlmostEqual(self.g.pos_.x(), 300, delta=1)
+        self.assertEqual(self.g.hover, 1.0)
+        self.assertFalse(moving[-1])  # quieta: no repinta más
+
+    def test_brilla_al_acercarse_y_se_apaga_lejos(self):
+        self.run_to(-40, 150)
+        self.assertTrue(0.0 < self.g.hover < 1.0)
+        self.run_to(-900, 150)
+        self.assertEqual(self.g.hover, 0.0)
+
+    def test_sin_ventana_activa_se_apaga(self):
+        self.run_to(100, 100)
+        self.run_to(100, 100, active=False)
+        self.assertEqual(self.g.hover, 0.0)
+
+    def test_la_gota_del_selector_se_estira_y_termina_en_su_sitio(self):
+        seg = glass.Segmented(("Biblia", "Producción", "Audio"))
+        seg.show()
+        app.processEvents()
+        seg.setCurrent(2)
+        seg._anim.stop()
+        rest = seg.buttons[2].width()
+        seg._flow(0.4)
+        self.assertGreater(seg._w, rest)
+        seg._flow(1.0)
+        self.assertEqual((seg._x, seg._w), (seg.buttons[2].x(), rest))
 
 
 class StackTest(unittest.TestCase):

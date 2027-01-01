@@ -87,4 +87,40 @@ def switch(text: str = "", checked: bool = False):
         c = QCheckBox(text)
         c.setChecked(checked)
         return c
-    return _fb.Switch(text, checked=checked)
+    return _silver_switch()(text, checked=checked)
+
+
+_switch_cls = None
+
+
+def _silver_switch():
+    """El interruptor de Fluent Blue con su animación, pintado en plata y gris en vez de azul."""
+    global _switch_cls
+    if _switch_cls is not None:
+        return _switch_cls
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QPainter, QPen
+
+    class Switch(_fb.Switch):
+        def paintEvent(self, _event) -> None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            if not self.isEnabled():
+                p.setOpacity(0.4)
+            t, top = self._position, (self.height() - self.TRACK_H) / 2
+            v = round(62 + (222 - 62) * t) + (10 if self.underMouse() else 0)
+            p.setPen(QPen(QColor(255, 255, 255, 220), 1.5) if self.hasFocus() else QPen(QColor(255, 255, 255, 50), 1))
+            p.setBrush(QColor(v, v, min(v + 3, 255)))
+            track = QRectF(2, top, self.TRACK_W, self.TRACK_H).adjusted(0.5, 0.5, -0.5, -0.5)
+            p.drawRoundedRect(track, track.height() / 2, track.height() / 2)
+            knob = self.TRACK_H - 6
+            k = round(255 - (255 - 28) * t)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(k, k, k))
+            p.drawEllipse(QRectF(5 + (self.TRACK_W - 6 - knob) * t, top + 3, knob, knob))
+            if self.text():
+                p.setPen(QColor("#f5f5f7"))
+                p.drawText(self.rect().adjusted(self.TRACK_W + 12, 0, 0, 0), int(Qt.AlignVCenter | Qt.AlignLeft), self.text())
+
+    _switch_cls = Switch
+    return Switch

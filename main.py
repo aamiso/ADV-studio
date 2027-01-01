@@ -136,6 +136,7 @@ class WinButton(QPushButton):
     def __init__(self, kind: str, tip: str) -> None:
         super().__init__()
         self.kind = kind
+        self.setObjectName("winButton")
         self.setToolTip(tip)
         self.setFixedSize(40, 32)
         self.setFocusPolicy(Qt.NoFocus)
@@ -499,7 +500,7 @@ class MainWindow(QMainWindow):
         self.effect_btn.clicked.connect(self.on_effect)
         self.effect_menu_btn = QToolButton()
         self.effect_menu_btn.setObjectName("takeMore")
-        self.effect_menu_btn.setIcon(icon("chevron", "#ffffff"))
+        self.effect_menu_btn.setIcon(icon("chevron", self.colors["on_accent"]))
         self.effect_menu_btn.setToolTip("Elegir otra transición")
         self.effect_menu_btn.setFixedWidth(28)
         self.effect_menu = QMenu(self)
@@ -598,7 +599,7 @@ class MainWindow(QMainWindow):
         self.inputs_title.setObjectName("heading")
         head.addWidget(self.inputs_title, 1)
         head.addWidget(self._icon_text_btn("grid", "Multiview", self.open_multiview))
-        self.add_btn = self._icon_text_btn("plus", "Agregar input", self.on_add_input, "primary")
+        self.add_btn = self._icon_text_btn("plus", "Agregar input", self.on_add_input)
         head.addWidget(self.add_btn)
         for i in range(1, head.count()):
             head.itemAt(i).widget().setFixedHeight(34)
@@ -642,8 +643,10 @@ class MainWindow(QMainWindow):
         self.screens.add_page("Producción", body)
         self.audio_screen = screens.AudioScreen(self)
         self.screens.add_page("Audio", self.audio_screen)
-        self.screens.changed.connect(self.nav.setCurrent)
+        self._wanted = 1
         self.screens.go(1, animate=False)  # se abre en la principal
+        self.nav.setCurrent(1)
+        self.screens.settled.connect(self._screen_settled)
         self.screens.changed.connect(lambda i: self.bible_screen.refresh() if i == 0 else None)
         self.screens.changed.connect(lambda i: self.audio_screen.rebuild() if i == 2 else None)
         self.nav.chosen.connect(self.go_screen)
@@ -677,8 +680,14 @@ class MainWindow(QMainWindow):
         self._shortcuts_setup()
 
     def go_screen(self, i: int) -> None:
+        """Cambia de pantalla. Si aún se estaba deslizando, termina y sigue hacia la última que se pidió."""
+        self._wanted = i
+        self.nav.setCurrent(i)
         self.screens.go(i)
-        self.nav.setCurrent(self.screens.cur)  # si aún se estaba deslizando, el selector vuelve a donde está
+
+    def _screen_settled(self, i: int) -> None:
+        if self._wanted != i:
+            QTimer.singleShot(0, lambda: self.screens.go(self._wanted))
 
     def _shortcuts_setup(self) -> None:
         # --- Atajos de teclado (solo en la ventana principal) ---------------
@@ -1582,6 +1591,7 @@ class MainWindow(QMainWindow):
             rec, live = self.engine.recording, self.engine.streaming
             self.rec_btn.setIcon(icon("stop", "#ffffff") if rec else icon("record", self.colors["danger"]))
             self.stream_btn.setIcon(icon("stop" if live else "broadcast", "#ffffff"))
+            glass.set_live(rec or live)
             self.status.setProperty("live", "true" if rec or live else "false")
             self.status.style().unpolish(self.status)
             self.status.style().polish(self.status)
@@ -1730,6 +1740,7 @@ def apply_style(app, cfg: dict):
     app.setStyleSheet(qss)
     if fluent:
         app.installEventFilter(glass.DialogBackdrop(app))
+        glass.enable_lights()
     return theme.colors(dark, fluent), qss
 
 

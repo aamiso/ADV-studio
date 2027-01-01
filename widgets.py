@@ -9,6 +9,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QPainter
 
 import fluent_ui
+import glass
 import volume as volume_curve
 from icons import icon
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton,
@@ -64,6 +65,7 @@ class NativeVideo(QWidget):
             self.setAttribute(attr, True)
         self._draw_fn = draw_fn
         self.display = None
+        self.still = None  # último cuadro visto, para la animación de cambio de pantalla (screens.py)
         self.setMouseTracking(True)
 
     def paintEngine(self):  # libobs dibuja, Qt no
@@ -169,7 +171,24 @@ class LevelBar(QWidget):
                 p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * frac, r.height()), 2, 2)
 
 
-class InputTile(QFrame):
+class LitFrame(glass.Lit, QFrame):
+    """Marco (mosaico o canal de audio) que en el diseño nuevo recibe la luz del cursor."""
+
+    GLOW, RIM, REFLEX, SPOT, NEAR = 26, 190, 70, 150.0, 40.0
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.hover = 0.0
+        if fluent_ui.on():
+            self.init_light(12.0)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self.hover > 0.0:
+            self.paint_light(QPainter(self))
+
+
+class InputTile(LitFrame):
     """Mosaico de un input: miniatura (o medidor de audio), nombre y engranaje de configuración."""
 
     selected = Signal(object)
@@ -362,7 +381,7 @@ class PlayerBar(QWidget):
             self.label.setText("sin archivo")
 
 
-class _StripBase(QFrame):
+class _StripBase(LitFrame):
     """Canal vertical del mezclador: volumen, medidor, silenciar."""
 
     def __init__(self, title: str, volume: float, muted: bool, colors: dict, parent=None) -> None:

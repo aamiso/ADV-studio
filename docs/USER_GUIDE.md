@@ -12,7 +12,7 @@ For a portable installation, extract the entire `ADV-Launcher-windows.zip` archi
 
 The selector at the top center switches between three screens: **Biblia** (Bible), **Producción** (Production) and **Audio**. The round buttons beside **Grabar** (Record) open **Herramientas** (Tools: presets, shortcuts and remote control) and **Configuración** (Settings).
 
-Green marks the preview and red marks what is on air, in the video frames and in the scene list. Use the **+** button above the scene list to add a scene.
+Red always marks what is on air, in the video frames, the scene list and the overlays; white marks the preview. Use the **+** button above the scene list to add a scene.
 
 ## Prepare a production
 
