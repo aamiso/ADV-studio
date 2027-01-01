@@ -87,6 +87,38 @@ class LightTest(unittest.TestCase):
         self.assertEqual((seg._x, seg._w), (seg.buttons[2].x(), rest))
 
 
+@unittest.skipIf(glass.np is None, "sin numpy no hay refracción")
+class RefractionTest(unittest.TestCase):
+    def test_el_canto_dobla_el_fondo_y_el_centro_no(self):
+        a = glass._refract(400, 300, 100, 100, 1200, 700, 20.0)
+        self.assertEqual((a.width(), a.height()), (200, 150))
+        with mock.patch.object(glass, "BEND", 0.0):
+            b = glass._refract(400, 300, 100, 100, 1200, 700, 20.0)
+        self.assertEqual(a.pixel(100, 75), b.pixel(100, 75))
+        self.assertTrue(any(a.pixel(1, y) != b.pixel(1, y) for y in range(20, 130)))
+
+    def test_todo_es_gris(self):
+        img = glass._refract(200, 120, 0, 0, 800, 500, 20.0)
+        for x in range(0, 100, 9):
+            c = img.pixelColor(x, 30)
+            self.assertLessEqual(max(c.red(), c.green(), c.blue()) - min(c.red(), c.green(), c.blue()), 9)
+
+    def test_tamanos_extremos(self):
+        for w, h in ((1, 1), (3, 200), (900, 2)):
+            self.assertFalse(glass._refract(w, h, 5000, -40, 10, 10, 20.0).isNull())
+
+    def test_al_moverse_el_panel_cambia_lo_que_deja_ver(self):
+        host = glass.Backdrop()
+        host.resize(800, 500)
+        g = glass.GlassFrame(host, light=False)
+        g.setGeometry(20, 20, 150, 90)
+        g.grab()
+        before = g._rest[0]
+        g.move(400, 200)
+        g.grab()
+        self.assertNotEqual(before, g._rest[0])
+
+
 class StackTest(unittest.TestCase):
     def test_sin_pestanas_en_los_bordes(self):
         st = screens.SlideStack(tabs=False)

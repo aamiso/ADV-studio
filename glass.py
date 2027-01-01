@@ -1,7 +1,8 @@
 """Superficies de vidrio para el diseño nuevo, pensadas para no gastar CPU ni tocar el video de libobs.
 
-- El desenfoque NO se calcula en vivo: el fondo de la ventana es una imagen diminuta que se agranda con suavizado
-  (queda desenfocada gratis) y los paneles translúcidos se ven sobre ella. El video de libobs es una ventana nativa
+- El desenfoque y la refracción NO se calculan en vivo. El fondo de la ventana es una textura pequeña de pliegues de luz
+  que se agranda con suavizado. Cada panel calcula una vez, por tamaño y posición, cómo se ve ese fondo a través de él:
+  esmerilado por dentro y doblado en el borde, como en una lente (`_refract`). El video de libobs es una ventana nativa
   de Windows y no se puede desenfocar por detrás; por eso nunca se pone vidrio animado encima de él.
 - El vidrio en reposo (relleno, profundidad y filo de luz) se pinta una sola vez por tamaño y se guarda como foto; lo mismo
   el fondo. Los medidores se mueven 10 veces por segundo encima de los paneles y solo copian esa foto.
@@ -11,37 +12,104 @@
 
 from __future__ import annotations
 
+import math
 import weakref
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import (QBrush, QColor, QCursor, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
+try:
+    import numpy as np
+except ImportError:  # sin numpy no hay refracción: queda el vidrio translúcido de siempre
+    np = None
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient, QRegion)
 from PySide6.QtWidgets import QApplication, QButtonGroup, QDialog, QFrame, QHBoxLayout, QPushButton, QToolButton, QWidget
 from shiboken6 import isValid
 
-RADIUS = 18.0
+RADIUS = 20.0
+BEVEL, BEND = 20.0, 85.0  # ancho del canto del cristal y cuánto desvía lo que se ve detrás, en píxeles
 GLOW_RADIUS = 180.0
 REACH = 130.0  # a esta distancia del borde, por fuera, un panel ya empieza a recibir la luz del cursor
 _TINT = {"ref": QColor(235, 235, 238), "onair": QColor(255, 69, 58), "live": QColor(235, 235, 238)}
 
 
-def _backdrop_image() -> QImage:
-    """Fondo negro con luces grises muy suaves: sin ellas el vidrio no tendría qué dejar ver. 192x120: al agrandarlo se ve desenfocado."""
-    w, h = 192, 120
-    img = QImage(w, h, QImage.Format_RGB32)
-    p = QPainter(img)
-    g = QLinearGradient(0, 0, w * 0.4, h)
-    g.setColorAt(0.0, QColor("#1a1a1c"))
-    g.setColorAt(1.0, QColor("#070708"))
-    p.fillRect(0, 0, w, h, g)
-    for cx, cy, rad, col in ((0.12, 0.0, 100, QColor(92, 92, 97, 110)), (0.92, 0.25, 80, QColor(70, 70, 75, 95)),
-                             (0.60, 1.05, 90, QColor(62, 62, 66, 90))):
-        rg = QRadialGradient(cx * w, cy * h, rad)
-        rg.setColorAt(0.0, col)
-        rg.setColorAt(1.0, QColor(col.red(), col.green(), col.blue(), 0))
-        p.fillRect(0, 0, w, h, rg)
-    p.end()
-    return img
+TEX_W, TEX_H = 480, 300
+
+
+def _folds():
+    """Pliegues de luz en grises, como seda negra: (nítido, esmerilado), con valores de 0 a 1. Lo que el vidrio deja ver y dobla."""
+    v, u = np.mgrid[0:TEX_H, 0:TEX_W].astype(np.float32)
+    u, v = u / TEX_H, v / TEX_H  # misma escala en los dos ejes
+    wave = u * 0.95 + v * 0.75 + 0.16 * np.sin(2.6 * u - 2.0 * v + 0.6) + 0.07 * np.sin(5.2 * v + 1.7 * u)
+    fold = (0.5 + 0.5 * np.sin(2 * np.pi * 1.55 * wave - 0.7)) ** 3
+    fine = (0.5 + 0.5 * np.sin(2 * np.pi * 3.9 * wave + 1.1)) ** 5
+    lit = 0.35 + 0.65 * np.clip(1.15 - np.hypot(u - 0.25, v + 0.05) / 1.5, 0, 1)  # la luz viene de arriba a la izquierda
+    sharp = 0.028 + (0.20 * fold + 0.06 * fine) * lit
+    frost = sharp
+    for _ in range(3):
+        for axis, k in ((0, 12), (1, 12)):
+            pad = [(k, k) if a == axis else (0, 0) for a in (0, 1)]
+            c = np.cumsum(np.pad(frost, pad, mode="edge"), axis=axis, dtype=np.float64)
+            n = c.shape[axis]
+            frost = (np.take(c, range(2 * k, n), axis) - np.take(c, range(0, n - 2 * k), axis)) / (2 * k)
+    return sharp.astype(np.float32), frost.astype(np.float32)
+
+
+_TEX = None
+
+
+def _textures():
+    global _TEX
+    if _TEX is None:
+        _TEX = _folds()
+    return _TEX
+
+
+def _gray_image(a) -> QImage:
+    """Matriz de 0 a 1 como imagen gris apenas fría, opaca."""
+    g = np.clip(a * 255.0, 0, 255)
+    out = np.empty((*a.shape, 4), np.uint8)
+    out[..., 0] = np.minimum(g * 1.03 + 0.5, 255)
+    out[..., 1] = out[..., 2] = g
+    out[..., 3] = 255
+    return QImage(out.data, a.shape[1], a.shape[0], 4 * a.shape[1], QImage.Format_RGB32).copy()
+
+
+def _sample(tex, x, y):
+    """Lectura bilineal de la textura en posiciones con decimales."""
+    x, y = np.clip(x, 0, TEX_W - 1.001), np.clip(y, 0, TEX_H - 1.001)
+    i, j = x.astype(np.int32), y.astype(np.int32)
+    fx, fy = x - i, y - j
+    return ((tex[j, i] * (1 - fx) + tex[j, i + 1] * fx) * (1 - fy) + (tex[j + 1, i] * (1 - fx) + tex[j + 1, i + 1] * fx) * fy)
+
+
+def _refract(w: int, h: int, x0: int, y0: int, hw: int, hh: int, radius: float) -> QImage:
+    """Cómo se ve el fondo (una ventana de hw x hh) a través de un cristal de w x h puesto en (x0, y0).
+    Se calcula a media resolución: el fondo es suave y los filos se pintan después con líneas."""
+    sharp, frost = _textures()
+    step = 2.0
+    y, x = np.mgrid[0:max(h // 2, 2), 0:max(w // 2, 2)].astype(np.float32)
+    x, y = x * step + 1.0, y * step + 1.0
+    # distancia al borde y hacia dónde mira el canto, para un rectángulo de esquinas redondas
+    r = min(radius, w / 2, h / 2)
+    qx, qy = np.abs(x - w / 2) - (w / 2 - r), np.abs(y - h / 2) - (h / 2 - r)
+    ox, oy = np.maximum(qx, 0), np.maximum(qy, 0)
+    length = np.hypot(ox, oy)
+    depth = r - length - np.minimum(np.maximum(qx, qy), 0)
+    corner = length > 0.01
+    nx = np.where(corner, ox / np.maximum(length, 0.01), (qx > qy)) * np.sign(x - w / 2)
+    ny = np.where(corner, oy / np.maximum(length, 0.01), (qx <= qy)) * np.sign(y - h / 2)
+    bevel = min(BEVEL, h / 3, w / 3)
+    t = np.clip(1.0 - depth / bevel, 0, 1)
+    bend = BEND * t * t * t
+    kx, ky = TEX_W / max(hw, 1), TEX_H / max(hh, 1)
+    sx, sy = (x + x0 - nx * bend) * kx, (y + y0 - ny * bend) * ky
+    lens = t * t * (3 - 2 * t)  # en el canto se ve nítido y doblado; hacia adentro, esmerilado
+    inside = _sample(frost, sx, sy) * 0.66 + 0.050
+    edge = _sample(sharp, sx, sy) * 1.35 + 0.045
+    top = 0.030 * np.clip(1 - y / 90.0, 0, 1)
+    shade = 0.010 * np.exp(-((depth - bevel) / (bevel * 0.35)) ** 2)  # sombra donde termina el canto: da grosor
+    return _gray_image(inside * (1 - lens) + edge * lens + top - shade)
 
 
 _BACKDROP: QImage | None = None
@@ -60,14 +128,25 @@ def _photo(widget, draw) -> QPixmap:
     return pm
 
 
-def paint_backdrop(widget) -> None:
-    global _BACKDROP
+_CALM: QImage | None = None
+
+
+def paint_backdrop(widget, calm: bool = False) -> None:
+    """`calm`: los mismos pliegues pero esmerilados, para ventanas donde el texto va directo sobre el fondo."""
+    global _BACKDROP, _CALM
     if _BACKDROP is None:
-        _BACKDROP = _backdrop_image()
+        if np is not None:
+            _BACKDROP = _gray_image(_textures()[0])
+        else:
+            _BACKDROP = QImage(2, 2, QImage.Format_RGB32)
+            _BACKDROP.fill(QColor("#121213"))
+    if calm and _CALM is None:
+        _CALM = _gray_image(_textures()[1] * 0.55 + 0.03) if np is not None else _BACKDROP
+    image = _CALM if calm else _BACKDROP
     key, pm = getattr(widget, "_back_photo", (None, None))
     want = (widget.width(), widget.height(), widget.devicePixelRatioF())
     if key != want:
-        pm = _photo(widget, lambda p: p.drawImage(widget.rect(), _BACKDROP))
+        pm = _photo(widget, lambda p: p.drawImage(widget.rect(), image))
         widget._back_photo = (want, pm)
     QPainter(widget).drawPixmap(0, 0, pm)
 
@@ -77,7 +156,7 @@ class DialogBackdrop(QObject):
 
     def eventFilter(self, obj, event) -> bool:
         if event.type() == QEvent.Paint and isinstance(obj, QDialog):
-            paint_backdrop(obj)
+            paint_backdrop(obj, calm=True)
         return False
 
 
@@ -167,7 +246,7 @@ class Lit:
         edge = QRegion(full) - QRegion(full.adjusted(5, 5, -5, -5))
         region = edge & (QRegion(around(self.pos_, spot * 0.9)) + around(self._mirror(), spot * 0.7))
         if self._inside():
-            region += around(self.pos_, spot) & full
+            region += around(self.pos_, spot * 0.84) & full  # más allá la luz ya es imperceptible
         return region
 
     def _inside(self) -> bool:
@@ -206,33 +285,53 @@ class Lit:
         path.addRoundedRect(r, rad, rad)
         return path
 
+    def _stroke(self, p: QPainter, brush: QBrush, width: float, zone: QRectF) -> None:
+        """El filo por partes: lados rectos como tiras y cada esquina como arco, y solo lo que cae en `zone`.
+        Trazar el contorno entero con suavizado costaba más que todo lo demás junto."""
+        w, h = self.width(), self.height()
+        r = int(min(self.radius, w / 2, h / 2)) + 1
+        for side in (QRect(r, 0, w - 2 * r, 1), QRect(r, h - 1, w - 2 * r, 1), QRect(0, r, 1, h - 2 * r), QRect(w - 1, r, 1, h - 2 * r)):
+            part = side & zone.toAlignedRect()
+            if part.isEmpty():
+                continue
+            p.fillRect(part, brush)
+            p.setOpacity(0.35)  # segunda fila más tenue: la línea no se ve dura
+            flat = part.height() == 1 and side.height() == 1
+            p.fillRect(part.translated(0, 1 if side.y() == 0 else -1) if flat else part.translated(1 if side.x() == 0 else -1, 0), brush)
+            p.setOpacity(1.0)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(brush, width, Qt.SolidLine, Qt.FlatCap))
+        d = 2.0 * r - 0.75
+        for x, y, a in ((0.75, 0.75, 90), (w - 0.75 - d, 0.75, 0), (0.75, h - 0.75 - d, 180), (w - 0.75 - d, h - 0.75 - d, 270)):
+            box = QRectF(x, y, d, d)
+            if zone.intersects(QRectF(x + (r if a in (0, 270) else 0), y + (r if a in (180, 270) else 0), r, r)):
+                p.drawArc(box, a * 16, 90 * 16)
+
     def paint_light(self, p: QPainter, strength: float | None = None) -> None:
         hv = self.hover if strength is None else strength
         if hv <= 0.0:
             return
         p.setRenderHint(QPainter.Antialiasing)
-        path, spot = self._outline(), self._spot()
+        spot = self._spot()
 
         def light(center: QPointF, radius: float, alpha: float) -> QBrush:
             g = QRadialGradient(center, radius)
             a = min(alpha * hv, 255.0)
             g.setColorAt(0.0, QColor(255, 255, 255, int(a)))
             g.setColorAt(0.45, QColor(255, 255, 255, int(a * 0.36)))
-            g.setColorAt(1.0, QColor(255, 255, 255, 0))
+            g.setColorAt(0.84, QColor(255, 255, 255, 0))
             return QBrush(g)
 
         if self._inside():
             glow, c = light(self.pos_, spot, self.GLOW), self.radius
-            zone = QRectF(self.pos_.x() - spot, self.pos_.y() - spot, 2 * spot, 2 * spot) & QRectF(self.rect())
+            reach = spot * 0.84
+            zone = QRectF(self.pos_.x() - reach, self.pos_.y() - reach, 2 * reach, 2 * reach) & QRectF(self.rect())
             if zone.left() > c and zone.top() > c and zone.right() < self.width() - c and zone.bottom() < self.height() - c:
                 p.fillRect(zone, glow)  # lejos de las esquinas no hace falta recortar la curva
             else:
-                p.fillPath(path, glow)
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(light(self.pos_, spot * 0.9, self.RIM), 1.4))
-        p.drawPath(path)
-        p.setPen(QPen(light(self._mirror(), spot * 0.7, self.REFLEX), 1.2))
-        p.drawPath(path)
+                p.fillPath(self._outline(), glow)
+        for c, size, alpha, width in ((self.pos_, spot * 0.9, self.RIM, 1.4), (self._mirror(), spot * 0.7, self.REFLEX, 1.2)):
+            self._stroke(p, light(c, size, alpha), width, QRectF(c.x() - size, c.y() - size, 2 * size, 2 * size))
 
 
 class _Lens(Lit, QWidget):
@@ -268,6 +367,11 @@ class _Lens(Lit, QWidget):
             self.update()
             changed = True
         return changed
+
+    def _stroke(self, p: QPainter, brush: QBrush, width: float, zone: QRectF) -> None:
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(brush, width))
+        p.drawPath(self._outline())
 
     def _outline(self) -> QPainterPath:
         # El botón de transición son dos mitades pegadas: cada una solo es redonda por fuera
@@ -335,6 +439,11 @@ class GlassFrame(Lit, QFrame):
         self.hover, self.pos_ = 0.0, QPointF(0, 0)
         self.tint: QColor | None = None
         self._rest: tuple = (None, None)  # (medidas, foto del vidrio en reposo)
+        self._spin = 0.0  # hacia dónde apunta el brillo del filo, en grados
+        self._later = QTimer(self)  # en paneles grandes la refracción se recalcula al terminar de cambiar el tamaño
+        self._later.setSingleShot(True)
+        self._later.setInterval(90)
+        self._later.timeout.connect(self._refresh_rest)
         if light:
             self.init_light(radius)
 
@@ -343,46 +452,93 @@ class GlassFrame(Lit, QFrame):
         self.update()
 
     # -- pintura -------------------------------------------------------------
+    def _place(self) -> tuple[int, int, int, int]:
+        """Posición dentro de la ventana y tamaño de esa ventana: de ahí sale qué parte del fondo queda detrás."""
+        host = self.parentWidget()
+        while host is not None and not isinstance(host, Backdrop) and not host.isWindow():
+            host = host.parentWidget()
+        if host is None:
+            return 0, 0, self.width(), self.height()
+        at = self.mapTo(host, QPoint(0, 0))
+        return at.x(), at.y(), host.width(), host.height()
+
     def _paint_rest(self, p: QPainter) -> None:
-        """Vidrio en reposo: cuerpo translúcido, luz que entra por arriba, rebote abajo y filo que brilla en diagonal."""
+        """Vidrio en reposo: el fondo refractado, una línea de luz pegada al borde y otra, más tenue, donde acaba el canto."""
         path = self._outline()
         w, h = float(self.width()), float(self.height())
-        p.fillPath(path, QColor(18, 18, 20, self.alpha))
         p.save()
         p.setClipPath(path)
-        body = QLinearGradient(0, 0, 0, h)
-        body.setColorAt(0.0, QColor(255, 255, 255, 30))
-        body.setColorAt(min(60.0 / max(h, 61.0), 0.5), QColor(255, 255, 255, 13))
-        body.setColorAt(1.0, QColor(255, 255, 255, 8))
-        p.fillRect(self.rect(), body)
-        for i in range(3):  # canto: la luz se dobla cerca del borde, como en una lente
-            p.setPen(QPen(QColor(255, 255, 255, 9 - 2 * i), 2.5 * (i + 1)))
+        if np is not None:
+            p.drawImage(QRectF(0, 0, w, h), _refract(self.width(), self.height(), *self._place(), self.radius))
+        else:
+            p.fillRect(self.rect(), QColor(40, 40, 43, self.alpha))
+        for i in range(3):
+            p.setPen(QPen(QColor(255, 255, 255, 13 - 3 * i), 2.0 * (i + 1)))
             p.drawPath(path)
         p.restore()
-        rim = QLinearGradient(0, 0, w, h)
+        p.setBrush(Qt.NoBrush)
         if self.tint is not None:
-            t = self.tint
-            rim.setColorAt(0.0, QColor(t.red(), t.green(), t.blue(), 230))
-            rim.setColorAt(1.0, QColor(t.red(), t.green(), t.blue(), 110))
+            p.setPen(QPen(QColor(self.tint.red(), self.tint.green(), self.tint.blue(), 190), 1.2))
         else:
-            rim.setColorAt(0.0, QColor(255, 255, 255, 92))
-            rim.setColorAt(0.35, QColor(255, 255, 255, 34))
-            rim.setColorAt(0.7, QColor(255, 255, 255, 22))
-            rim.setColorAt(1.0, QColor(255, 255, 255, 52))
-        p.setPen(QPen(QBrush(rim), 1.1))
+            p.setPen(QPen(QColor(255, 255, 255, 30), 1.0))
         if self.edge:
             line = {"left": (0.5, 0, 0.5, h), "right": (w - 0.5, 0, w - 0.5, h), "bottom": (0, h - 0.5, w, h - 0.5)}[self.edge]
             p.drawLine(QPointF(line[0], line[1]), QPointF(line[2], line[3]))
         else:
-            p.setBrush(Qt.NoBrush)
             p.drawPath(path)
 
-    def paintEvent(self, _e) -> None:
-        key = (self.width(), self.height(), self.devicePixelRatioF(), self.tint.rgba() if self.tint else 0)
+    def _key(self) -> tuple:
+        return (self.width(), self.height(), *self._place(), self.devicePixelRatioF(), self.tint.rgba() if self.tint else 0)
+
+    def _refresh_rest(self) -> None:
+        self._rest = (self._key(), _photo(self, self._paint_rest))
+        self.update()
+
+    def step(self, global_pos, moved: bool, active: bool) -> bool:
+        changed = super().step(global_pos, moved, active)
+        if self.tint is not None or self.edge or not active:
+            return changed
+        loc = self.mapFromGlobal(global_pos)
+        goal = math.degrees(math.atan2(self.height() / 2 - loc.y(), loc.x() - self.width() / 2))
+        d = (goal - self._spin + 180.0) % 360.0 - 180.0
+        if abs(d) < 1.5:
+            return changed
+        self._spin += d * 0.16
+        notice = 5.0 if self.hover > 0.0 else 14.0  # lejos del cursor el giro se nota menos: se repinta menos
+        if self._turned is None or abs((self._spin - self._turned + 180.0) % 360.0 - 180.0) > notice:
+            self._turned = self._spin  # el filo solo se repinta cuando el giro ya se nota
+            self.update(QRegion(self.rect()) - QRegion(self.rect().adjusted(3, 3, -3, -3)))
+            return True
+        return changed or abs(d) > 3.0
+
+    _turned = None
+
+    def _paint_rim(self, p: QPainter) -> None:
+        """Brillo del filo: fuerte en el lado que mira al cursor, su reflejo en el opuesto y casi nada entre los dos."""
+        g = QConicalGradient(QPointF(self.width() / 2, self.height() / 2), self._spin)
+        for at, a in ((0.0, 205), (0.07, 120), (0.17, 26), (0.38, 14), (0.5, 105), (0.62, 14), (0.83, 26), (0.93, 120), (1.0, 205)):
+            g.setColorAt(at, QColor(255, 255, 255, a))
+        p.setRenderHint(QPainter.Antialiasing)
+        self._stroke(p, QBrush(g), 1.3, QRectF(self.rect()))
+
+    def paintEvent(self, e) -> None:
+        key = self._key()
         if self._rest[0] != key:
-            self._rest = (key, _photo(self, self._paint_rest))
+            big = self.width() * self.height() > 60000
+            if self._rest[1] is None or not big:
+                self._rest = (key, _photo(self, self._paint_rest))
+            else:
+                self._later.start()
         p = QPainter(self)
-        p.drawPixmap(0, 0, self._rest[1])
+        pm = self._rest[1]
+        if self._rest[0][:2] == key[:2]:
+            p.drawPixmap(0, 0, pm)
+        else:
+            p.drawPixmap(self.rect(), pm)  # a medio cambio de tamaño: la foto anterior estirada
+        c = int(self.radius) + 2
+        rim = not self.rect().adjusted(c, 3, -c, -3).contains(e.rect()) or not self.rect().adjusted(3, c, -3, -c).contains(e.rect())
+        if rim and self.tint is None and not self.edge:  # un medidor que se mueve en medio del panel no toca el filo
+            self._paint_rim(p)
         self.paint_light(p)
 
 

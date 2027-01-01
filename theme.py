@@ -128,9 +128,12 @@ def adv_qss(c: dict) -> str:
     silver = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f7f7f8, stop:1 #c6c6cb)"
     silver_hover = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #dcdce0)"
     red = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e5382e, stop:1 #cf2a22)"
-    glass = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,36), stop:1 rgba(255,255,255,18))"
-    glass_hover = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,56), stop:1 rgba(255,255,255,32))"
-    rim = "border: 1px solid rgba(255,255,255,30); border-top-color: rgba(255,255,255,70);"
+    # lomo convexo: luz arriba, cuerpo casi transparente y un rebote abajo
+    glass = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,58), stop:0.35 rgba(255,255,255,24), "
+             "stop:0.7 rgba(255,255,255,16), stop:1 rgba(255,255,255,38))")
+    glass_hover = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,78), stop:0.35 rgba(255,255,255,38), "
+                   "stop:0.7 rgba(255,255,255,28), stop:1 rgba(255,255,255,56))")
+    rim = "border: 1px solid rgba(255,255,255,34); border-top-color: rgba(255,255,255,96);"
     return f"""
 QWidget {{ color: {c['text']}; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 13px; font-weight: 500; }}
 QMainWindow, QDialog {{ background: {c['bg']}; }}
@@ -151,7 +154,7 @@ QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {c[
 
 QFrame#glass, QFrame#railPanel, QFrame#biblePanel {{ background: transparent; border: none; }}
 QFrame#divider {{ background: rgba(255,255,255,26); border: none; }}
-QFrame#tile, QFrame#strip, QFrame#card {{ background: rgba(255,255,255,15); border: 1px solid rgba(255,255,255,28); border-radius: 12px; }}
+QFrame#tile, QFrame#strip, QFrame#card {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255,255,255,30), stop:0.25 rgba(255,255,255,14), stop:1 rgba(255,255,255,20)); border: 1px solid rgba(255,255,255,28); border-top-color: rgba(255,255,255,66); border-radius: 12px; }}
 QFrame#tile:hover, QFrame#strip:hover {{ background: rgba(255,255,255,26); border-color: rgba(255,255,255,64); }}
 QFrame#tile[state="preview"] {{ background: rgba(255,255,255,40); border: 1px solid rgba(255,255,255,200); }}
 QFrame#tile[state="program"] {{ border: 1px solid {c['danger']}; }}
