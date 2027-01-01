@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEvent, QEasingCurve, QPoint, QPointF, QRect, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRegion
-from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QProgressBar, QScrollArea,
+from PySide6.QtWidgets import (QSizePolicy, QAbstractButton, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QProgressBar, QScrollArea,
                                QPushButton, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import glass
@@ -526,6 +526,9 @@ class ChannelStrip(QFrame):
             self.menu_requested.emit(self.inp, event.globalPosition().toPoint())
 
 
+STRIP_MIN, STRIP_MAX = 150, 180  # ancho de cada canal y de cada casilla «Agregar»: todos iguales
+
+
 class AudioScreen(QWidget):
     """Pantalla solo de audio: canales grandes, master con mezclas A y B, preajustes y la detección de voz.
     Mueve los mismos volúmenes que la pantalla principal."""
@@ -582,9 +585,6 @@ class AudioScreen(QWidget):
         cl = QVBoxLayout(chans)
         cl.setContentsMargins(14, 12, 14, 12)
         cl.addWidget(win._label("Canales", "sub"))
-        self.empty = win._label("No hay entradas de audio. Agrega un micrófono o el audio de la computadora.", "sub")
-        self.empty.setWordWrap(True)
-        cl.addWidget(self.empty)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QScrollArea.NoFrame)
@@ -593,14 +593,17 @@ class AudioScreen(QWidget):
         self.row = QHBoxLayout(holder)
         self.row.setContentsMargins(0, 4, 0, 4)
         self.row.setSpacing(10)
-        self.row.addStretch(0)
+        self.row.addStretch(1)
+        self.slots: list[QPushButton] = []   # casillas «Agregar» que rellenan el hueco
         sc.setWidget(holder)
+        self.chan_view = sc.viewport()
+        self.chan_view.installEventFilter(self)  # al cambiar el ancho, cambian cuántas casillas caben
         cl.addWidget(sc, 1)
         body.addWidget(chans, 1)
 
         # Master: volumen y medidores de las tres mezclas (M = lo que se transmite y graba; A y B, mezclas extra)
         mfr = glass.GlassFrame()
-        mfr.setFixedWidth(270)
+        mfr.setFixedWidth(210)
         ml = QVBoxLayout(mfr)
         ml.setContentsMargins(14, 12, 14, 12)
         ml.addWidget(win._label("Master y mezclas", "sub"))
@@ -637,7 +640,7 @@ class AudioScreen(QWidget):
 
         # Detección de voz: estado, qué micrófono, iniciar y detener, y lo que está entendiendo ahora
         vfr = glass.GlassFrame()
-        vfr.setFixedWidth(300)
+        vfr.setFixedWidth(250)
         vl = QVBoxLayout(vfr)
         vl.setContentsMargins(14, 12, 14, 12)
         vl.setSpacing(8)
@@ -678,6 +681,7 @@ class AudioScreen(QWidget):
         for uid in [u for u in self.big if u not in w.strips]:
             s = self.big.pop(uid)
             self.row.removeWidget(s)
+            s.hide()  # si no, se ve debajo de las casillas hasta que Qt lo borra
             s.deleteLater()
         for uid, small in w.strips.items():
             if uid in self.big:
@@ -685,12 +689,12 @@ class AudioScreen(QWidget):
             s = ChannelStrip(small.inp, w)
             s.menu_requested.connect(w.on_tile_menu)
             _link(small, s)
+            self.row.insertWidget(len(self.big), s)
             self.big[uid] = s
-            self.row.insertWidget(self.row.count() - 1, s, 1)
         for uid, s in self.big.items():
             s.set_name(w.strips[uid].inp.name)  # por si el input cambió de nombre
             s.setVisible(s.inp.name not in self._hidden())
-        self.empty.setVisible(not self.big)
+        self.fill_slots()
         if not self._master_ready and w.master is not None:
             self._master_ready = True
             _link_slider(w.master, _Alias(self.mslider))
@@ -698,6 +702,42 @@ class AudioScreen(QWidget):
             self.listen.toggled.connect(w.master.listen.setChecked)
             w.master.listen.toggled.connect(self.listen.setChecked)
             self.buses_btn.clicked.connect(w.open_buses)
+
+    def fill_slots(self) -> None:
+        """Casillas «Agregar» hasta llenar el ancho; siempre queda al menos una."""
+        used = sum(s.inp.name not in self._hidden() for s in self.big.values())
+        gap = self.row.spacing()
+        view = self.chan_view.width()
+        cols = max(used + 1, (view + gap) // (STRIP_MIN + gap))  # siempre queda al menos una casilla
+        width = max(STRIP_MIN, min(STRIP_MAX, (view - gap * (cols - 1)) // cols))
+        n = cols - used
+        while len(self.slots) < n:
+            b = QPushButton("+\nAgregar")
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+            b.setStyleSheet("QPushButton { background: transparent; border: 1px dashed rgba(255,255,255,55); "
+                            "border-radius: 10px; color: #8e8e96; font-size: 15px; } "
+                            "QPushButton:hover { background: rgba(255,255,255,14); color: #ffffff; }")
+            b.clicked.connect(lambda *_: self._add_channel())
+            self.row.insertWidget(self.row.count() - 1, b)
+            self.slots.append(b)
+        while len(self.slots) > n:
+            b = self.slots.pop()
+            self.row.removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        for w in (*self.big.values(), *self.slots):
+            w.setFixedWidth(width)
+
+    def _add_channel(self) -> None:
+        self.win.on_add_input()
+        self.rebuild()
+
+    def eventFilter(self, obj, ev) -> bool:
+        if obj is self.chan_view and ev.type() == QEvent.Resize:
+            self.fill_slots()
+        return False
 
     def _build_channels_menu(self) -> None:
         m = self.chan_menu

@@ -562,6 +562,7 @@ class MainWindow(QMainWindow):
         self.screens.add_page("Audio", self.audio_screen)
         self.screens.go(1, animate=False)  # se abre en la principal
         self.screens.changed.connect(lambda i: self.bible_screen.refresh() if i == 0 else None)
+        self.screens.changed.connect(lambda i: self.bible_screen.set_live(i == 0))
         self.screens.changed.connect(lambda i: self.audio_screen.rebuild() if i == 2 else None)
         root.addWidget(self.screens, 1)
 
@@ -1627,6 +1628,7 @@ class MainWindow(QMainWindow):
                 tile.shutdown()
             self.preview_video.release_display()
             self.program_video.release_display()
+            self.bible_screen.set_live(False)
             log.info("Cierre: pantallas sueltas a los %.1f s", time.monotonic() - t0)
             if self._engine_ok:
                 self.engine.shutdown()

@@ -29,6 +29,17 @@ class BibleScreenTests(unittest.TestCase):
         s.show_verse()
         win.tools.guard.assert_called_with(win.tools.bible_show)
         self.assertEqual(s.history.item(0).text(), win.tools.passage.title)
+        with mock.patch.object(s.live, "create_display") as on, mock.patch.object(s.live, "release_display") as off, \
+                mock.patch.dict("sys.modules", {"pylibobs": mock.MagicMock()}):
+            s.set_live(True)
+            s.set_live(False)
+        s.show()
+        s.look.showPopup()
+        self.assertTrue(s.look.peek.isVisible())  # la ventanita sale al elegir diseño
+        s.look.hidePopup()
+        self.assertFalse(s.look.peek.isVisible())  # y se quita al salir
+        on.assert_called_once()
+        off.assert_called_once()
 
 
 if __name__ == "__main__":

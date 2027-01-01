@@ -12,8 +12,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel
 import glass
 import verse_card
 from core.bible import lookup, norm
+from widgets import NativeVideo
 
-PV_W, PV_H = 384, 216
+LIVE_W, LIVE_H = 384, 216
+PV_W, PV_H = 480, 270
+SAMPLE = "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito.\nJuan 3:16"
 
 
 def _button(text: str, slot, name: str = "small") -> QPushButton:
@@ -31,6 +34,33 @@ class _Wrapped(QStyledItemDelegate):
         w = option.widget.viewport().width() - 8
         box = option.fontMetrics.boundingRect(0, 0, w - 40, 10000, int(Qt.TextWordWrap), index.data())
         return QSize(w, box.height() + 22)
+
+
+class _DesignCombo(QComboBox):
+    """Lista de diseños que, mientras está abierta, enseña al lado cómo se ve el que se señala."""
+
+    def __init__(self, image_of) -> None:
+        super().__init__()
+        self.image_of = image_of  # diseño -> QPixmap
+        self.peek = QLabel(self, Qt.ToolTip)  # ventanita aparte: queda por encima del video
+        self.highlighted.connect(self._show_peek)
+
+    def showPopup(self) -> None:
+        super().showPopup()
+        self._show_peek(self.currentIndex())
+
+    def hidePopup(self) -> None:
+        self.peek.hide()
+        super().hidePopup()
+
+    def _show_peek(self, i: int) -> None:
+        if not self.view().isVisible() or i < 0:
+            return
+        self.peek.setPixmap(self.image_of(self.itemData(i)))
+        self.peek.adjustSize()
+        corner = self.mapToGlobal(self.rect().bottomLeft())
+        self.peek.move(corner.x() - self.peek.width() - 12, corner.y() - self.peek.height())
+        self.peek.show()
 
 
 def _column(title: str) -> tuple[QWidget, QVBoxLayout]:
@@ -68,6 +98,7 @@ class BibleScreen(QWidget):
         ll.addWidget(self.books, 3)
         ll.addWidget(QLabel("CAPÍTULOS", objectName="panelTitle"))
         ll.addWidget(self.chapters, 2)
+        ll.addWidget(_button("Cargar Biblia…", self._pick))
         left.setFixedWidth(250)
 
         mid, ml = _column("VERSÍCULOS")
@@ -88,13 +119,20 @@ class BibleScreen(QWidget):
         ml.addWidget(self.verses, 1)
         ml.addWidget(QLabel("Clic: elegir. Mayús + clic: varios seguidos. Doble clic: mostrar en Program.",
                             objectName="sub"))
+        ml.addWidget(QLabel("YA MOSTRADOS (doble clic para volver)", objectName="panelTitle"))
+        self.history = QListWidget()
+        self.history.setFlow(QListWidget.LeftToRight)  # una tira de citas bajo los versículos
+        self.history.setFixedHeight(52)
+        self.history.itemActivated.connect(lambda it: self._open(it.text()))
+        ml.addWidget(self.history)
 
-        right, rl = _column("VISTA PREVIA")
+        right, rl = _column("EN VIVO (PROGRAM)")
+        self.live = NativeVideo()
+        self.live.setFixedSize(LIVE_W, LIVE_H)
+        rl.addWidget(self.live, 0, Qt.AlignHCenter)
         self.title = QLabel("Elige un versículo")
         self.title.setObjectName("cardTitle")
-        self.preview = QLabel()
-        self.preview.setFixedSize(PV_W, PV_H)
-        self.look = QComboBox()
+        self.look = _DesignCombo(self._design_image)
         for key, name in verse_card.LOOKS.items():
             self.look.addItem(name, key)
         self.look.activated.connect(lambda *_: self._set_look())
@@ -103,22 +141,28 @@ class BibleScreen(QWidget):
         steps = QHBoxLayout()
         steps.addWidget(_button("Versículo anterior", lambda: self._step(-1)))
         steps.addWidget(_button("Versículo siguiente", lambda: self._step(1)))
-        self.history = QListWidget()
-        self.history.itemActivated.connect(lambda it: self._open(it.text()))
         rl.addWidget(self.title)
-        rl.addWidget(self.preview)
         rl.addWidget(self.look)
         rl.addWidget(show)
         rl.addWidget(_button("Ocultar", lambda: self.win.engine.hide_text("bible")))
         rl.addLayout(steps)
-        rl.addWidget(QLabel("YA MOSTRADOS (doble clic para volver)", objectName="panelTitle"))
-        rl.addWidget(self.history, 1)
-        rl.addWidget(_button("Cargar Biblia…", self._pick))
-        right.setFixedWidth(PV_W + 24)
+        rl.addStretch(1)
+        right.setFixedWidth(LIVE_W + 24)
 
         root.addWidget(left)
         root.addWidget(mid, 1)
         root.addWidget(right)
+
+    def set_live(self, on: bool) -> None:
+        """Dibuja Program solo mientras esta pantalla está a la vista, para no gastar video de más."""
+        if not on:
+            self.live.release_display()
+        elif self.win._engine_ok:
+            from pylibobs import render_main_texture_letterboxed
+
+            e = self.win.engine
+            self.live.set_draw_fn(lambda cx, cy: render_main_texture_letterboxed(e.W, e.H, cx, cy))
+            self.live.create_display()
 
     # -- llenar ---------------------------------------------------------
     def refresh(self) -> None:
@@ -141,7 +185,6 @@ class BibleScreen(QWidget):
             self.books.setCurrentRow(0)
         if not bible:
             self.title.setText("Primero carga una Biblia (botón de abajo)")
-        self._paint()
 
     def _filter_books(self, text: str) -> None:
         for i in range(self.books.count()):
@@ -207,22 +250,20 @@ class BibleScreen(QWidget):
         self.win.tools.ref.setText(p.title)
         self.win.tools.verse.setPlainText(f"{p.title}\n\n{p.text}")
         self.title.setText(p.title)
-        self._paint()
 
-    def _paint(self) -> None:
+    def _design_image(self, look: str) -> QPixmap:
         pm = QPixmap(PV_W, PV_H)
         pm.fill(QColor("#3a3f4a"))  # hace de video de fondo
-        p = self.win.tools.passage
-        if p is not None and self._bible:
-            look, e = self.win.engine.verse_look(), self.win.engine
-            saved = ((e.text_style.get("bible") or {}).get("looks") or {}).get(look)
-            img = verse_card.render(verse_card.paginate(p.overlay_text, look, saved)[0], look, 1920, 1080, saved)
-            if img is not None:
-                painter = QPainter(pm)
-                painter.setRenderHint(QPainter.SmoothPixmapTransform)
-                painter.drawImage(pm.rect(), img)
-                painter.end()
-        self.preview.setPixmap(pm)
+        p, e = self.win.tools.passage, self.win.engine
+        saved = ((e.text_style.get("bible") or {}).get("looks") or {}).get(look)
+        text = p.overlay_text if p is not None else SAMPLE
+        img = verse_card.render(verse_card.paginate(text, look, saved)[0], look, 1920, 1080, saved)
+        if img is not None:
+            painter = QPainter(pm)
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawImage(pm.rect(), img)
+            painter.end()
+        return pm
 
     def go_to_ref(self) -> None:
         self._open(self.ref.text())
@@ -253,7 +294,6 @@ class BibleScreen(QWidget):
         tab = self.win.tools.voice_tab
         tab.look.setCurrentIndex(tab.look.findData(self.look.currentData()))
         self.win.tools.guard(tab.set_look)
-        self._paint()
 
     def _pick(self) -> None:
         self.win.tools.guard(self.win.tools.bible_pick)
