@@ -36,8 +36,8 @@ class _Wrapped(QStyledItemDelegate):
 def _column(title: str) -> tuple[QWidget, QVBoxLayout]:
     box = glass.GlassFrame()
     lay = QVBoxLayout(box)
-    lay.setContentsMargins(10, 10, 10, 10)
-    lay.setSpacing(6)
+    lay.setContentsMargins(14, 14, 14, 14)
+    lay.setSpacing(8)
     lay.addWidget(QLabel(title, objectName="panelTitle"))
     return box, lay
 
@@ -49,8 +49,8 @@ class BibleScreen(QWidget):
         self._bible = None   # la Biblia con la que se armó la lista de libros
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(0, 0, 20, 0)  # hueco para la solapa que lleva a la principal
-        root.setSpacing(6)
+        root.setContentsMargins(11, 4, 11, 11)
+        root.setSpacing(12)
 
         left, ll = _column("LIBROS")
         self.filter = QLineEdit()
@@ -114,7 +114,7 @@ class BibleScreen(QWidget):
         rl.addWidget(QLabel("YA MOSTRADOS (doble clic para volver)", objectName="panelTitle"))
         rl.addWidget(self.history, 1)
         rl.addWidget(_button("Cargar Biblia…", self._pick))
-        right.setFixedWidth(PV_W + 24)
+        right.setFixedWidth(PV_W + 30)
 
         root.addWidget(left)
         root.addWidget(mid, 1)

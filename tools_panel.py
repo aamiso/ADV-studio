@@ -7,8 +7,8 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox, QSizePolicy,
-                               QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox, QSizePolicy,
+                               QPlainTextEdit, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget)
 
 import fluent_ui
 from core.bible import chapter_jump, load_bible, lookup, neighbor
@@ -37,7 +37,11 @@ def _tab(tabs: QTabWidget, name: str) -> QVBoxLayout:
     lay = QVBoxLayout(w)
     lay.setContentsMargins(8, 8, 8, 8)
     lay.setSpacing(6)
-    tabs.addTab(w, name)
+    scroll = QScrollArea()  # en ventanas bajas se desplaza, en vez de empujar lo que tiene arriba
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(w)
+    tabs.addTab(scroll, name)
     return lay
 
 

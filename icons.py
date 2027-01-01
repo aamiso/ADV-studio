@@ -65,5 +65,37 @@ def icon(name: str, color: str) -> QIcon:
     elif name == "chevron":
         p.setPen(QPen(c, 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.drawPolyline(QPolygonF([QPointF(4.5, 7), QPointF(9, 11.5), QPointF(13.5, 7)]))
+    elif name in ("record", "dot"):
+        p.drawEllipse(QPointF(m, m), *((5.5, 5.5) if name == "record" else (4.0, 4.0)))
+    elif name == "stop":
+        p.drawRoundedRect(QRectF(4.5, 4.5, 9, 9), 2, 2)
+    else:  # iconos de línea: mismo trazo y extremos redondos
+        p.setPen(QPen(c, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        if name == "plus":
+            p.drawLine(QPointF(9, 3.5), QPointF(9, 14.5))
+            p.drawLine(QPointF(3.5, 9), QPointF(14.5, 9))
+        elif name == "grid":
+            for x in (2.8, 10.2):
+                for y in (2.8, 10.2):
+                    p.drawRoundedRect(QRectF(x, y, 5, 5), 1.4, 1.4)
+        elif name == "broadcast":
+            p.drawEllipse(QPointF(m, m), 1.3, 1.3)
+            for rad in (4.2, 7.2):
+                box = QRectF(m - rad, m - rad, 2 * rad, 2 * rad)
+                p.drawArc(box, -45 * 16, 90 * 16)
+                p.drawArc(box, 135 * 16, 90 * 16)
+        elif name == "sliders":
+            for y, x in ((4.5, 11.5), (9, 6), (13.5, 11.5)):
+                p.drawLine(QPointF(2.5, y), QPointF(x - 1.9, y))
+                p.drawLine(QPointF(x + 1.9, y), QPointF(15.5, y))
+                p.drawEllipse(QPointF(x, y), 1.9, 1.9)
+        elif name == "expand":
+            p.drawPolyline(QPolygonF([QPointF(10.5, 3.5), QPointF(14.5, 3.5), QPointF(14.5, 7.5)]))
+            p.drawPolyline(QPolygonF([QPointF(7.5, 14.5), QPointF(3.5, 14.5), QPointF(3.5, 10.5)]))
+            p.drawLine(QPointF(14.5, 3.5), QPointF(10.4, 7.6))
+            p.drawLine(QPointF(3.5, 14.5), QPointF(7.6, 10.4))
     p.end()
-    return QIcon(pm)
+    ic = QIcon(pm)
+    ic.addPixmap(pm, QIcon.Selected)  # sin esto Qt tiñe el icono del elemento elegido de una lista
+    return ic

@@ -11,13 +11,40 @@ from PySide6.QtGui import QColor, QPainter
 import fluent_ui
 import volume as volume_curve
 from icons import icon
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QSlider, QToolButton,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
 
 log = logging.getLogger("adv.widgets")
 
 TILE_VIDEO_W, TILE_VIDEO_H = 112, 63
+GLASS_TILE_W, GLASS_TILE_H = 144, 81  # diseño nuevo: miniaturas más grandes
 METER_W = 10
+
+
+class ElidedLabel(QLabel):
+    """Etiqueta de una línea que termina en «…» cuando no cabe, en vez de cortar la palabra."""
+
+    def __init__(self, text: str = "", parent=None) -> None:
+        super().__init__(text, parent)
+        self.setMinimumWidth(10)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        r = self.contentsRect()
+        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, r.width())
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.drawText(r, int(Qt.AlignVCenter | (self.alignment() & Qt.AlignHorizontal_Mask)), text)
+
+
+class TileArea(QScrollArea):
+    """Zona de mosaicos que avisa cuando cambia de ancho, para volver a repartir las columnas."""
+
+    resized = Signal()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.resized.emit()
 
 
 class NativeVideo(QWidget):
@@ -149,23 +176,33 @@ class InputTile(QFrame):
     configure = Signal(object)
     menu_requested = Signal(object, QPoint)
 
+    @staticmethod
+    def video_size() -> tuple[int, int]:
+        return (GLASS_TILE_W, GLASS_TILE_H) if fluent_ui.on() else (TILE_VIDEO_W, TILE_VIDEO_H)
+
+    @classmethod
+    def width_for(cls) -> int:
+        return cls.video_size()[0] + METER_W + 24
+
     def __init__(self, inp, index: int, engine, colors: dict, parent=None) -> None:
         super().__init__(parent)
         self.inp = inp
         self.setObjectName("tile")
         self.setProperty("state", "")
-        self.setFixedWidth(TILE_VIDEO_W + METER_W + 24)
+        self.setFixedWidth(self.width_for())
         self.video: NativeVideo | None = None
         self.bar: LevelBar | None = None
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 4, 6, 6)
+        if fluent_ui.on():
+            lay.setContentsMargins(8, 6, 8, 8)
+        else:
+            lay.setContentsMargins(6, 4, 6, 6)
         lay.setSpacing(4)
 
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
-        self.title = QLabel()
-        self.title.setMinimumWidth(10)
+        self.title = ElidedLabel()
         gear = QToolButton()
         gear.setObjectName("gear")
         gear.setIcon(icon("gear", colors["sub"]))
@@ -182,7 +219,7 @@ class InputTile(QFrame):
 
             ptr, w, h = inp.scene_ptr, engine.W, engine.H
             self.video = NativeVideo(lambda cx, cy: render_source_letterboxed(ptr, w, h, cx, cy))
-            self.video.setFixedSize(TILE_VIDEO_W, TILE_VIDEO_H)
+            self.video.setFixedSize(*self.video_size())
             self.video.clicked.connect(lambda: self.selected.emit(self.inp))
             self.video.context_requested.connect(lambda pos: self.menu_requested.emit(self.inp, pos))
             vrow = QHBoxLayout()
@@ -197,6 +234,13 @@ class InputTile(QFrame):
             vrow.addWidget(self.bar)
             lay.addLayout(vrow)
         self.set_index(index)
+
+    def fit(self, width: int) -> None:
+        """Diseño nuevo: el mosaico toma este ancho y su miniatura conserva la proporción 16:9."""
+        if width != self.width() and self.video is not None:
+            self.setFixedWidth(width)
+            vw = width - METER_W - 24
+            self.video.setFixedSize(vw, round(vw * 9 / 16))
 
     def update_level(self) -> None:
         if self.bar is not None:
@@ -249,6 +293,11 @@ class PlayerBar(QWidget):
         self.restart_btn = QPushButton("Reiniciar")
         self.restart_btn.setIcon(self._ic["restart"])
         self.restart_btn.setFocusPolicy(Qt.NoFocus)
+        if fluent_ui.on():  # solo el icono: deja el ancho para la línea de tiempo
+            self.restart_btn.setText("")
+            self.restart_btn.setToolTip("Reiniciar")
+            self.restart_btn.setAccessibleName("Reiniciar")
+            self.restart_btn.setFixedWidth(40)
         self.restart_btn.clicked.connect(self._restart)
         self.play_btn = QPushButton()
         self.play_btn.setIcon(self._ic["play"])
@@ -320,12 +369,11 @@ class _StripBase(QFrame):
         super().__init__(parent)
         self.setObjectName("strip" if fluent_ui.on() else "tile")
         self.setProperty("state", "")
-        self.setFixedWidth(78 if fluent_ui.on() else 68)
+        self.setFixedWidth(72 if fluent_ui.on() else 68)
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(4, 5, 4, 5)
         self.lay.setSpacing(3)
-        self.title = QLabel(title)
-        self.title.setMinimumWidth(10)
+        self.title = ElidedLabel(title)
         self.title.setStyleSheet("font-size: 11px;")
         self.title.setToolTip(title)
         self.lay.addWidget(self.title)
@@ -341,7 +389,7 @@ class _StripBase(QFrame):
         self.bar.bg = QColor(colors["meter_bg"])
         mid.addWidget(self.slider)
         mid.addWidget(self.bar)
-        self.slider.setMinimumHeight(110)
+        self.slider.setMinimumHeight(64 if fluent_ui.on() else 110)
         self.lay.addLayout(mid, 1)
 
         self.vol = QLabel(volume_curve.db_text(volume))
@@ -350,6 +398,7 @@ class _StripBase(QFrame):
         self.vol.setAlignment(Qt.AlignCenter)
         self.lay.addWidget(self.vol)
         self.mute = QToolButton()
+        self.mute.setObjectName("mute")
         self.mute.setText("Silenciar")
         self.mute.setCheckable(True)
         self.mute.setChecked(muted)
@@ -375,8 +424,10 @@ class AudioStrip(_StripBase):
         self.mute.toggled.connect(lambda on: engine.set_muted(inp, on))
 
         self.lay.removeWidget(self.mute)
+        new = fluent_ui.on()
         self.mute.setText("Mute")
         self.solo = QToolButton()
+        self.solo.setObjectName("solo")
         self.solo.setText("Solo")
         self.solo.setCheckable(True)
         self.solo.setFocusPolicy(Qt.NoFocus)
@@ -385,6 +436,8 @@ class AudioStrip(_StripBase):
         self.solo.toggled.connect(lambda on: engine.set_solo(inp, on))
         row = QHBoxLayout()
         row.setSpacing(2)
+        for b in (self.mute, self.solo):
+            b.setSizePolicy(QSizePolicy.Expanding if new else QSizePolicy.Preferred, QSizePolicy.Fixed)
         row.addWidget(self.mute)
         row.addWidget(self.solo)
         self.lay.addLayout(row)
@@ -428,6 +481,10 @@ class MasterStrip(_StripBase):
         self.buses.setToolTip("Opciones avanzadas: a qué bus va cada canal y qué mezcla se graba o se transmite.")
         self.buses.setStyleSheet("QToolButton { padding: 3px 0; font-size: 10px; }")
         self.lay.addWidget(self.buses)
+        if fluent_ui.on():
+            self.setFixedWidth(82)
+            for b in (self.listen, self.buses):  # a lo ancho, alineados entre sí
+                b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def _on_volume(self, value: int) -> None:
         v = volume_curve.slider_to_vol(value)

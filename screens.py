@@ -1,6 +1,6 @@
-"""Pantallas separadas con pestañas a los lados y una animación de deslizar entre ellas.
+"""Pantallas separadas y una animación de deslizar entre ellas.
 
-La pantalla principal es la de siempre. Las demás (por ahora Audio) se llegan con la pestaña del borde:
+Se cambia con el selector de la barra superior (o, con `tabs=True`, con pestañas en los bordes):
 la pantalla actual sale hacia un lado y la nueva entra desde el otro."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import time
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QAbstractButton, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QProgressBar, QScrollArea,
-                               QPushButton, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QPushButton, QSizePolicy, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import glass
 import volume
@@ -167,8 +167,9 @@ class SlideStack(QWidget):
 
     changed = Signal(int)
 
-    def __init__(self, parent=None, inset: int = 0) -> None:
+    def __init__(self, parent=None, inset: int = 0, tabs: bool = True) -> None:
         super().__init__(parent)
+        self.tabs = tabs  # False: sin pestañas en los bordes, las pantallas se cambian desde fuera
         self.inset = inset  # las pantallas dejan este margen a los lados; las solapas van hasta el borde
         self.setMouseTracking(True)  # para que el borde siga sirviendo para cambiar el tamaño de la ventana
         self.pages: list[QWidget] = []
@@ -198,7 +199,7 @@ class SlideStack(QWidget):
     def _tabs(self) -> None:
         for tab, i in ((self.left, self.cur - 1), (self.right, self.cur + 1)):
             ok = 0 <= i < len(self.pages)
-            tab.setVisible(ok)
+            tab.setVisible(ok and self.tabs)
             if ok:
                 tab.set_name(self.names[i])
             tab.raise_()
@@ -295,8 +296,10 @@ def vol_db(v: float) -> str:
 SILENT_S = 30.0  # un canal abierto y sin sonido por tanto tiempo se marca
 
 
-def _small_btn(text: str, tip: str, checkable: bool = True) -> QToolButton:
+def _small_btn(text: str, tip: str, checkable: bool = True, name: str = "") -> QToolButton:
     b = QToolButton()
+    b.setObjectName(name)  # antes del estilo: Qt elige las reglas al ponerlo
+    b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     b.setText(text)
     b.setToolTip(tip)
     b.setCheckable(checkable)
@@ -344,9 +347,9 @@ class ChannelStrip(QFrame):
         self.db.setAlignment(Qt.AlignCenter)
         self.db.setObjectName("sub")
         lay.addWidget(self.db)
-        self.mute = _small_btn("Mute", "Silencia este canal en todas las mezclas")
+        self.mute = _small_btn("Mute", "Silencia este canal en todas las mezclas", name="mute")
         self.mute.setChecked(bool(inp.source.muted))
-        self.solo = _small_btn("Solo", "Oír solo este canal por tus audífonos. No cambia lo que se graba ni se transmite.")
+        self.solo = _small_btn("Solo", "Oír solo este canal por tus audífonos. No cambia lo que se graba ni se transmite.", name="solo")
         self.solo.setChecked(bool(inp.solo))
         self.mono = _small_btn("Mono", "Mezcla izquierdo y derecho: suena igual en los dos oídos")
         self.mono.setChecked(bool(inp.mono))
@@ -370,6 +373,7 @@ class ChannelStrip(QFrame):
         self.fx.setText("Efectos")
         self.fx.setPopupMode(QToolButton.InstantPopup)
         self.fx.setFocusPolicy(Qt.NoFocus)
+        self.fx.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.fx.setStyleSheet("QToolButton { padding: 3px 4px; font-size: 11px; }")
         self.fx_menu = QMenu(self)
         self.fx_menu.aboutToShow.connect(self._build_fx_menu)
@@ -536,7 +540,7 @@ class AudioScreen(QWidget):
         self.big: dict[int, ChannelStrip] = {}
         self._muted_before: dict[int, bool] | None = None
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(26, 8, 26, 14)  # los lados dejan sitio a las pestañas
+        lay.setContentsMargins(11, 4, 11, 11)
         lay.setSpacing(10)
         head = QHBoxLayout()
         head.setSpacing(8)
@@ -558,6 +562,7 @@ class AudioScreen(QWidget):
         self.mode_xair = _small_btn("Consola X Air", "Controlar la consola Behringer X Air por la red")
         for i, m in enumerate((self.mode_adv, self.mode_xair)):
             m.setAutoExclusive(True)
+            m.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
             m.setStyleSheet("QToolButton { padding: 5px 12px; font-size: 12px; }")
             m.clicked.connect(lambda _c=False, i=i: self._set_mode(i))
         self.mode_adv.setChecked(True)
@@ -581,7 +586,7 @@ class AudioScreen(QWidget):
         chans = glass.GlassFrame()
         cl = QVBoxLayout(chans)
         cl.setContentsMargins(14, 12, 14, 12)
-        cl.addWidget(win._label("Canales", "sub"))
+        cl.addWidget(win._label("Canales", "heading"))
         self.empty = win._label("No hay entradas de audio. Agrega un micrófono o el audio de la computadora.", "sub")
         self.empty.setWordWrap(True)
         cl.addWidget(self.empty)
@@ -603,7 +608,7 @@ class AudioScreen(QWidget):
         mfr.setFixedWidth(270)
         ml = QVBoxLayout(mfr)
         ml.setContentsMargins(14, 12, 14, 12)
-        ml.addWidget(win._label("Master y mezclas", "sub"))
+        ml.addWidget(win._label("Master y mezclas", "heading"))
         mrow = QHBoxLayout()
         mrow.setSpacing(6)
         self.mslider = Fader(_marks())
@@ -641,7 +646,7 @@ class AudioScreen(QWidget):
         vl = QVBoxLayout(vfr)
         vl.setContentsMargins(14, 12, 14, 12)
         vl.setSpacing(8)
-        vl.addWidget(win._label("Detección de voz", "sub"))
+        vl.addWidget(win._label("Detección de voz", "heading"))
         self.vmic = QLabel("")
         self.vmic.setWordWrap(True)
         self.vstatus = QLabel("Detenido")
@@ -650,7 +655,8 @@ class AudioScreen(QWidget):
         self.vlevel.setRange(0, 100)
         self.vlevel.setTextVisible(False)
         self.vlevel.setFixedHeight(6)
-        self.vgo = win._button("Iniciar escucha", lambda *_: win.tools.voice_tab.toggle())
+        self.vgo = win._button("Iniciar escucha", lambda *_: win.tools.voice_tab.toggle(), object_name="primary")
+        self.vgo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         vl.addWidget(self.vmic)
         vl.addWidget(self.vgo)
         vl.addWidget(self.vstatus)
@@ -662,7 +668,9 @@ class AudioScreen(QWidget):
         self.vnow.setMinimumHeight(60)
         vl.addWidget(self.vnow)
         vl.addStretch(1)
-        vl.addWidget(win._button("Ajustes de detección de voz…", lambda *_: win.tools.voice_tab.open_settings("")))
+        vset = win._button("Ajustes de detección de voz…", lambda *_: win.tools.voice_tab.open_settings(""))
+        vset.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        vl.addWidget(vset)
         body.addWidget(vfr)
         self._master_ready = False
 

@@ -8,6 +8,12 @@ Download `ADV-Studio-Setup.exe` from the [latest release](https://github.com/aam
 
 For a portable installation, extract the entire `ADV-Launcher-windows.zip` archive and run `ADV-Launcher.exe`. Keep the launcher and its `apps` folder together.
 
+## Find your way around
+
+The selector at the top center switches between three screens: **Biblia** (Bible), **Producción** (Production) and **Audio**. The round buttons beside **Grabar** (Record) open **Herramientas** (Tools: presets, shortcuts and remote control) and **Configuración** (Settings).
+
+Green marks the preview and red marks what is on air, in the video frames and in the scene list. Use the **+** button above the scene list to add a scene.
+
 ## Prepare a production
 
 1. Select **Agregar input** (Add input). Choose a camera, capture device, screen, image, video, text, microphone or desktop audio source as appropriate.
