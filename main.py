@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBox
                                QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
 import bench  # noqa: E402
+import bible_screen  # noqa: E402
 import config  # noqa: E402
 import fluent_ui  # noqa: E402
 import glass  # noqa: E402
@@ -554,10 +555,14 @@ class MainWindow(QMainWindow):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(0)
         self.screens = screens.SlideStack(inset=5)  # la principal y, a los lados, las demás pantallas
+        self.bible_screen = bible_screen.BibleScreen(self)
+        self.screens.add_page("Biblia", self.bible_screen)  # a la izquierda de la principal
         self.screens.add_page("Principal", body)
         self.audio_screen = screens.AudioScreen(self)
         self.screens.add_page("Audio", self.audio_screen)
-        self.screens.changed.connect(lambda i: self.audio_screen.rebuild() if i == 1 else None)
+        self.screens.go(1, animate=False)  # se abre en la principal
+        self.screens.changed.connect(lambda i: self.bible_screen.refresh() if i == 0 else None)
+        self.screens.changed.connect(lambda i: self.audio_screen.rebuild() if i == 2 else None)
         root.addWidget(self.screens, 1)
 
         center = QWidget()
@@ -1557,9 +1562,9 @@ class MainWindow(QMainWindow):
             for line in self.engine.audio_report():
                 log.info(line)
         scr = getattr(self, "screens", None)
-        if scr is not None and scr.cur == 1 and not scr.sliding and self.isVisible() and not self.isMinimized():
+        if scr is not None and scr.cur == 2 and not scr.sliding and self.isVisible() and not self.isMinimized():
             self.audio_screen.update_levels()
-        main_seen = scr is None or (scr.cur == 0 and not scr.sliding)  # mientras desliza no se repinta nada más
+        main_seen = scr is None or (scr.cur == 1 and not scr.sliding)  # mientras desliza no se repinta nada más
         if self.isVisible() and not self.isMinimized() and main_seen:  # con la ventana minimizada nadie ve las barras: se ahorra el dibujo
             for tile in self.tiles.values():
                 tile.update_level()

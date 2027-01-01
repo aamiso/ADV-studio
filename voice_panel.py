@@ -224,40 +224,39 @@ class VoiceTab(QScrollArea):
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
 
-        # 1. micrófono y estado
+        # 1. estado del micrófono y el botón principal
         head, hl = _card()
-        self.mic = QLabel()
-        self.mic.setObjectName("cardTitle")
-        self.mic.setWordWrap(True)
-        self.mic.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
-        self.status = _note("Detenido")
+        self.status = QLabel("Detenido")
+        self.status.setObjectName("cardTitle")
+        self.status.setWordWrap(True)
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+        self.mic = _wrapped("", "sub")
         self.level = QProgressBar()
         self.level.setRange(0, 100)
         self.level.setTextVisible(False)
-        self.level.setFixedHeight(5)
-        self.go = _btn("Iniciar escucha", self.toggle)
-        hl.addWidget(self.mic)
+        self.level.setFixedHeight(6)
+        self.go = QPushButton("Iniciar escucha")
+        self.go.setObjectName("primary")
+        self.go.setMinimumHeight(36)
+        self.go.setFocusPolicy(Qt.NoFocus)
+        self.go.clicked.connect(lambda *_: self.toggle())
         hl.addWidget(self.status)
+        hl.addWidget(self.mic)
         hl.addWidget(self.level)
-        hl.addLayout(_row(self.go, _btn("Configuración", self.open_settings)))
+        hl.addWidget(self.go)
         lay.addWidget(head)
 
-        lay.addWidget(_title("ESTILO DEL VERSÍCULO"))
         self.look = QComboBox()
         for key, name in verse_card.LOOKS.items():
             self.look.addItem(name, key)
         self.look.setCurrentIndex(self.look.findData(panel.e.verse_look()))
         self.look.activated.connect(lambda *_: self.set_look())
-        lay.addWidget(self.look)
+        row = QHBoxLayout()
+        row.addWidget(_title("DISEÑO"))
+        row.addWidget(self.look, 1)
+        lay.addLayout(row)
 
-        # 2. en este momento
-        lay.addWidget(_title("RECONOCIENDO AHORA"))
-        live, ll = _card("live")
-        self.now = _wrapped("", "liveText")
-        self.now.setMinimumHeight(34)
-        self.now.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        ll.addWidget(self.now)
-        lay.addWidget(live)
+        # 2. lo que está al aire y lo que se está oyendo
         self.onair, ol = _card("onair")
         self.onair_text = _wrapped("")
         ol.addWidget(_title("EN PROGRAM (TEXTO DE VOZ)"))
@@ -265,6 +264,13 @@ class VoiceTab(QScrollArea):
         ol.addWidget(_btn("Quitar de Program", self.unpin))
         self.onair.hide()
         lay.addWidget(self.onair)
+        live, ll = _card("live")
+        ll.addWidget(_title("RECONOCIENDO AHORA"))
+        self.now = _wrapped("…", "liveText")
+        self.now.setMinimumHeight(40)  # dos líneas: la lista de abajo no salta mientras se habla
+        self.now.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        ll.addWidget(self.now)
+        lay.addWidget(live)
 
         # 3. referencias detectadas
         lay.addLayout(self._section("REFERENCIAS DETECTADAS", "Limpiar todo", self.clear_refs))
@@ -364,7 +370,7 @@ class VoiceTab(QScrollArea):
         self._style_hosts[1].setWidget(StylePage(self.panel, "title"))
 
     def open_settings(self, tab: str = "") -> None:
-        i = {"biblia": 0, "titulos": 2}.get(tab)
+        i = {"biblia": 0, "texto": 1, "titulos": 2, "opciones": 3}.get(tab)
         if i is not None:
             self.dlg_tabs.setCurrentIndex(i)
         self.dlg.show()
@@ -469,23 +475,30 @@ class VoiceTab(QScrollArea):
         while layout.count():
             w = layout.takeAt(0).widget()
             if w is not None:
+                w.hide()  # si no, se sigue viendo encima de lo nuevo hasta que Qt lo borra
                 w.deleteLater()
 
     def _ref_card(self, cand) -> QFrame:
         card, cl = _card("ref")
-        word = "alta" if cand.confidence >= 0.8 else "media" if cand.confidence >= 0.6 else "baja"
-        title = QLabel(f"{cand.ref}")
-        title.setObjectName("cardTitle")
-        badge = QLabel(f"Confianza {word}  {cand.percent}%")
-        badge.setObjectName("badge")
-        cl.addWidget(title)
-        cl.addWidget(badge)
+        word, color = (("alta", "#35d07f") if cand.confidence >= 0.8 else
+                       ("media", "#e8b04a") if cand.confidence >= 0.6 else ("baja", "#8e8e96"))
+        title = _wrapped(f"{cand.ref}", "liveText")
+        badge = QLabel(f"{word} {cand.percent}%")
+        badge.setToolTip(f"Confianza {word}")
+        badge.setStyleSheet(f"color: {color}; border: 1px solid {color}; border-radius: 8px; "
+                            "padding: 1px 6px; font-size: 11px; font-weight: 700;")
+        top = QHBoxLayout()
+        top.addWidget(title, 1)
+        top.addWidget(badge, 0, Qt.AlignTop)
+        cl.addLayout(top)
         preview = cand.passage.text
-        cl.addWidget(_wrapped(preview if len(preview) < 120 else preview[:117] + "…"))
+        cl.addWidget(_wrapped(preview if len(preview) < 120 else preview[:117] + "…", "sub"))
         s = self.c.session
-        cl.addLayout(_row(_btn("Pasar a Program", lambda c=cand: self._do(lambda: s.show(c))),
-                          _btn("Ocultar", lambda: self._do(s.hide_ref))))
-        cl.addLayout(_row(_btn("Corregir…", lambda c=cand: self.panel.show_in_bible(c.ref, focus=True)),
+        send = _btn("Pasar a Program", lambda c=cand: self._do(lambda: s.show(c)))
+        send.setObjectName("primary")
+        cl.addWidget(send)
+        cl.addLayout(_row(_btn("Ocultar", lambda: self._do(s.hide_ref)),
+                          _btn("Corregir…", lambda c=cand: self.panel.show_in_bible(c.ref, focus=True)),
                           _btn("Descartar", lambda c=cand: self.discard(c))))
         return card
 
@@ -507,6 +520,12 @@ class VoiceTab(QScrollArea):
                                else ("Modelo listo: " if ready else "Sin modelo de voz. ") + str(self.c.model_dir()))
             self.mic.setText("Micrófono: " + self.c.source_name())
             self.go.setText("Detener escucha" if s.listening else "Iniciar escucha")
+            name = "live" if s.listening else "primary"  # rojo mientras escucha
+            if self.go.objectName() != name:
+                self.go.setObjectName(name)
+                self.go.setProperty("on", "true" if s.listening else "false")
+                self.go.style().unpolish(self.go)
+                self.go.style().polish(self.go)
             self.status.setText(s.error or s.status)
         if "level" in changed:
             self.level.setValue(int(min(1.0, s.level * 3) * 100))
@@ -519,5 +538,5 @@ class VoiceTab(QScrollArea):
             for c in s.suggestions.items:
                 self.refs.addWidget(self._ref_card(c))
             if not s.suggestions.items:
-                self.refs.addWidget(_note("Sin referencias"))
+                self.refs.addWidget(_note("Sin referencias todavía. Cuando se mencione una cita, aparece aquí."))
 

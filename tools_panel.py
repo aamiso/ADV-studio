@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox, QSizePolicy,
                                QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 import fluent_ui
@@ -66,6 +66,7 @@ class ToolsPanel(QTabWidget):
         self.addTab(self.voice_tab, "Detección de voz")
         self._build_titles()
         self._build_playlist()
+        self._build_config()
 
     def _poll_credits(self) -> None:
         try:
@@ -184,18 +185,27 @@ class ToolsPanel(QTabWidget):
         self.t1, self.t2 = QLineEdit(), QLineEdit()
         self.t1.setPlaceholderText("Nombre")
         self.t2.setPlaceholderText("Cargo o información")
+        for w in (self.t1, self.t2):
+            w.returnPressed.connect(lambda: self.guard(self.title_show))
+            lay.addWidget(w)
+        show = _btn("Mostrar en Program", lambda: self.guard(self.title_show))
+        show.setObjectName("primary")
+        show.setMinimumHeight(36)
+        lay.addWidget(show)
+        lay.addLayout(_row(_btn("Ocultar", lambda: self.e.hide_text("title")),
+                           _btn("Guardar", lambda: self.guard(self.title_save))))
+        lay.addWidget(QLabel("GUARDADOS (doble clic para mostrar)", objectName="panelTitle"))
         self.t_list = QListWidget()
         for a, b in self.host.cfg.get("titles", []):
-            self.t_list.addItem(f"{a}  |  {b}" if b else a)
+            self.t_list.addItem(f"{a}\n{b}" if b else a)
         self.t_list.itemDoubleClicked.connect(lambda *_: self.guard(self.title_from_list))
-        lay.addWidget(self.t1)
-        lay.addWidget(self.t2)
-        lay.addLayout(_row(_btn("Configuración", lambda: self.voice_tab.open_settings("titulos"))))
-        lay.addLayout(_row(_btn("Mostrar", lambda: self.guard(self.title_show)),
-                           _btn("Ocultar", lambda: self.e.hide_text("title")),
-                           _btn("Guardar", lambda: self.guard(self.title_save)),
-                           _btn("Quitar", lambda: self.guard(self.title_remove))))
         lay.addWidget(self.t_list, 1)
+        remove = _btn("Quitar", lambda: self.guard(self.title_remove))
+        remove.setEnabled(False)
+        self.t_list.itemSelectionChanged.connect(lambda: remove.setEnabled(bool(self.t_list.selectedItems())))
+        lay.addLayout(_row(remove, _btn("Configuración", lambda: self.voice_tab.open_settings("titulos"))))
+        for b in lay.parentWidget().findChildren(QPushButton):  # todos a lo ancho
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def _title_text(self) -> str:
         return "\n".join(x for x in (self.t1.text().strip(), self.t2.text().strip()) if x)
@@ -208,7 +218,7 @@ class ToolsPanel(QTabWidget):
         if not self.t1.text().strip():
             return
         self.host.cfg.setdefault("titles", []).append([self.t1.text().strip(), self.t2.text().strip()])
-        self.t_list.addItem(f"{self.t1.text().strip()}  |  {self.t2.text().strip()}" if self.t2.text().strip() else self.t1.text().strip())
+        self.t_list.addItem(f"{self.t1.text().strip()}\n{self.t2.text().strip()}" if self.t2.text().strip() else self.t1.text().strip())
         self.host.save()
 
     def title_remove(self) -> None:
@@ -227,7 +237,10 @@ class ToolsPanel(QTabWidget):
 
     # --------------------------------------------------------------- Lista
     def _build_playlist(self) -> None:
-        lay = _tab(self, "Lista")
+        self.pl_dlg = QDialog(self)  # antes era una pestaña; se abre desde Configuración
+        self.pl_dlg.setWindowTitle("Lista de reproducción")
+        self.pl_dlg.resize(420, 460)
+        lay = QVBoxLayout(self.pl_dlg)
         self.pl = QListWidget()
         for p in self.host.cfg.get("playlist", []):
             if Path(p).is_file():
@@ -244,6 +257,28 @@ class ToolsPanel(QTabWidget):
                            _btn("Anterior", lambda: self.guard(lambda: self._pl_go(self.e.playlist_prev))),
                            _btn("Siguiente", lambda: self.guard(lambda: self._pl_go(self.e.playlist_next)))))
         lay.addWidget(_note("Se reproduce en el input «Lista de reproducción», que se agrega a la escena elegida."))
+
+    # --------------------------------------------------------------- Configuración
+    def _build_config(self) -> None:
+        lay = _tab(self, "Ajustes")
+        for title, items in (("BIBLIA Y VOZ", (("Biblia", "biblia"), ("Texto de la Biblia", "texto"),
+                                               ("Opciones de voz", "opciones"))),
+                             ("TÍTULOS", (("Diseño de títulos", "titulos"),))):
+            lay.addWidget(QLabel(title, objectName="panelTitle"))
+            for text, page in items:
+                lay.addWidget(_btn(text, lambda p=page: self.voice_tab.open_settings(p)))
+        lay.addWidget(QLabel("PROGRAMA", objectName="panelTitle"))
+        lay.addWidget(_btn("Lista de reproducción", self.open_playlist))
+        lay.addWidget(_btn("Ajustes generales", self.host.on_settings))
+        lay.addStretch(1)
+        for b in lay.parentWidget().findChildren(QPushButton):
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.setMinimumHeight(34)
+
+    def open_playlist(self) -> None:
+        self.pl_dlg.show()
+        self.pl_dlg.raise_()
+        self.pl_dlg.activateWindow()
 
     def pl_add(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(self, "Videos o audios", "",
